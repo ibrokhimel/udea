@@ -1,17 +1,5 @@
 [
   {
-    "path": ".claude-flow/policy/ledger-anchors.json",
-    "bytes": 4005,
-    "sha256": "29d1c283e194a6c2184113535484a9b8c1773a552bfe930c4d0d22daf73300d0",
-    "location": "materials/.claude-flow/policy/ledger-anchors.json"
-  },
-  {
-    "path": ".claude-flow/policy/state.json",
-    "bytes": 16102,
-    "sha256": "d43c4c2a072f14e32b55ce469f7f3f13c7df4a82bdfc27859551c446bad96334",
-    "location": "materials/.claude-flow/policy/state.json"
-  },
-  {
     "path": "UDE4001CM Software Design/01 TW 1/geocode.php",
     "bytes": 2037,
     "sha256": "73072df316185d448a8d251849b49626903d4181f5cc9f630888b440d5725ae8",
