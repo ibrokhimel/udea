@@ -1,0 +1,14 @@
+{
+  "file": "udea-materials.zip",
+  "bytes": 470505906,
+  "sha256": "12ce3e9193a12765fff0ebea9de98f984e8816f995d5324a8aa1712711300dd0",
+  "source_files": 159,
+  "sanitized_files": [
+    "archive/UDE4001CM Software Design/01 TW 1/geocode.php",
+    "archive/UDE4001CM Software Design/01 TW 1/search.php",
+    "materials/UDE4001CM Software Design/01 TW 1/geocode.php",
+    "materials/UDE4001CM Software Design/01 TW 1/search.php",
+    "study/raw/ude4001cm/01-tw-1/geocode.php.md",
+    "study/raw/ude4001cm/01-tw-1/search.php.md"
+  ]
+}
