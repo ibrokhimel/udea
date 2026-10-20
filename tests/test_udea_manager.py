@@ -280,7 +280,7 @@ class ManagerTests(unittest.TestCase):
         for name in ('UDEA Manager.bat', 'Refresh Materials.bat'):
             with self.subTest(launcher=name):
                 text = (repo / name).read_text(encoding='utf-8')
-                self.assertIn('scripts\\udea_manager.py', text)
+                self.assertIn('scripts\\udea_tui.py', text)
                 self.assertNotIn('scripts\\refresh_materials.py', text)
 
 

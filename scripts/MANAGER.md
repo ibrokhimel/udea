@@ -1,6 +1,17 @@
 # UDEA Materials Manager
 
-Double-click **UDEA Manager.bat** or **Refresh Materials.bat**. Both open the same interactive terminal panel, **not an immediate download**. Requires the existing Python and `browser-use` installation; no new packages are needed.
+Double-click **UDEA Manager.bat** or **Refresh Materials.bat**. Both now open the full-screen **colored keyboard UI**, not the old numbered input menu and not an immediate download. Uses `prompt_toolkit` and `rich` (already installed on this PC), plus the existing Python and `browser-use` setup.
+
+## Keyboard controls
+
+- **Up / Down** (or **j / k**) moves the menu highlight; **Enter** opens the selected action.
+- **Space** ticks modules; **a** selects or clears all; **Enter** confirms a nonempty selection.
+- **Tab / Shift+Tab** moves focus in confirmation dialogs; **Enter** activates the focused button.
+- **Esc** or **q** goes back from a results panel; **q** exits from the home screen.
+- Results panels support arrow keys, Page Up/Down, mouse scrolling and a scrollbar.
+- The home panel shows saved entries, unique contents, destination, cache age, contextual help and the most recent action status. Download progress uses a colored live spinner plus filename/entry progress; Ctrl+C cancellation and all backend safeguards remain unchanged.
+
+Run `python scripts/udea_tui.py` for the styled UI. `python scripts/udea_manager.py` remains the plain numbered fallback for redirected input, screen readers, minimal terminals or automated smoke tests. No browser opens and nothing downloads on startup in either interface.
 
 ## Menu
 
