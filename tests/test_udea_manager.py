@@ -126,6 +126,14 @@ class ManagerTests(unittest.TestCase):
             with self.assertRaises(SystemExit):
                 m.refresh.main(['--output', tmp, '--module', 'Not a module'])
 
+    def test_launch_uses_normal_chrome_without_automation_profile(self):
+        import udea_manager as m
+        with patch.object(m, 'chrome_executable', return_value='C:/Chrome/chrome.exe'), patch.object(m.refresh.subprocess, 'Popen') as launch:
+            m.open_user_chrome()
+            args = launch.call_args.args[0]
+            self.assertEqual(args, ['C:/Chrome/chrome.exe', '--new-tab', 'https://lms.udea.uz/dashboard'])
+            self.assertFalse(any('user-data-dir' in x or 'debugging' in x or 'incognito' in x for x in args))
+
     def test_sign_in_opens_only_on_request_then_checks_server_without_secrets(self):
         import udea_manager as m
         import subprocess
@@ -134,15 +142,16 @@ class ManagerTests(unittest.TestCase):
             codes.append(kwargs['input'])
             return subprocess.CompletedProcess(args, 0, 'UDEA_SIGNED_IN=True\n', '')
         with tempfile.TemporaryDirectory() as tmp, \
+             patch.object(m, 'open_user_chrome') as opener, \
              patch.object(m.refresh.shutil, 'which', return_value='browser-use'), \
              patch.object(m.refresh.subprocess, 'run', side_effect=browser):
             answers = iter(['1', '', '0'])
             out = []
             m.run(Path(tmp), input_fn=lambda _: next(answers), output=out.append)
-            self.assertEqual(len(codes), 2)
-            self.assertIn("new_tab('https://lms.udea.uz/dashboard')", codes[0])
-            self.assertNotIn('new_tab', codes[1])
-            self.assertIn('x.status===200', codes[1])
+            opener.assert_called_once()
+            self.assertEqual(len(codes), 1)
+            self.assertNotIn('new_tab', codes[0])
+            self.assertIn('x.status===200', codes[0])
             self.assertTrue(any('Signed in (checked now)' in x for x in out))
             self.assertFalse(list(Path(tmp).rglob('*')))
 

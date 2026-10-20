@@ -52,14 +52,33 @@ def filter_items(items, modules, exclude_videos=False):
             (exclude_videos and Path(x['name']).suffix.lower() in VIDEO_TYPES)]
 
 
-LOGIN_OPEN = """# Open LMS for manual sign-in; never handle credentials
+def chrome_executable():
+    candidates = [Path(os.environ.get(base, '')) / 'Google/Chrome/Application/chrome.exe'
+                  for base in ('PROGRAMFILES', 'PROGRAMFILES(X86)', 'LOCALAPPDATA') if os.environ.get(base)]
+    for candidate in candidates:
+        if candidate.is_file():
+            return str(candidate)
+    detected = refresh.shutil.which('chrome')
+    if detected:
+        return detected
+    raise RuntimeError('Google Chrome was not found. Install Chrome or add it to PATH.')
+
+
+def open_user_chrome():
+    """Use Chrome's normal launcher and existing profile, never an automation profile."""
+    return refresh.subprocess.Popen([chrome_executable(), '--new-tab', 'https://lms.udea.uz/dashboard'])
+
+
+LOGIN_OPEN = """# Legacy browser snippet; normal sign-in uses open_user_chrome instead
 new_tab('https://lms.udea.uz/dashboard')
 wait_for_load()
 """
 LOGIN_CHECK = r'''# Check authorization without returning a token or personal data
 import time
-if js("location.hostname==='lms.udea.uz' && !location.pathname.includes('/login') && Boolean(localStorage.token)"):
-    js("window.udeaAuth=null;let x=new XMLHttpRequest();x.open('GET','https://api.edulab.app/edulab_udea/api/v1/dashboard/v2/student');x.setRequestHeader('Authorization','Bearer '+localStorage.token);x.setRequestHeader('institution',localStorage.institution||'2');x.onload=()=>window.udeaAuth=(x.status===200);x.onerror=()=>window.udeaAuth=false;x.send();void 0;")
+pages=[t for t in cdp('Target.getTargets')['targetInfos'] if t.get('type')=='page' and t.get('url','').startswith('https://lms.udea.uz/')]
+if pages:switch_tab(pages[-1]['targetId'])
+if pages and js("location.hostname==='lms.udea.uz' && !location.pathname.includes('/login') && Boolean(localStorage.token)"):
+    js("(()=>{window.udeaAuth=null;let x=new XMLHttpRequest();x.open('GET','https://api.edulab.app/edulab_udea/api/v1/dashboard/v2/student'+location.search);x.setRequestHeader('Authorization','Bearer '+localStorage.token);x.setRequestHeader('institution',localStorage.institution||'2');x.setRequestHeader('Accept-Language','en');x.setRequestHeader('Accept','application/json, text/plain, */*');x.onload=()=>window.udeaAuth=(x.status===200);x.onerror=()=>window.udeaAuth=false;x.send();})();void 0;")
     for _ in range(30):
         if js('window.udeaAuth!==null'):break
         time.sleep(1)
@@ -81,7 +100,7 @@ def browser_command(code):
 
 
 def sign_in(input_fn, output):
-    browser_command(LOGIN_OPEN)
+    open_user_chrome()
     output('Enter credentials ONLY in the LMS Chrome page, never in this terminal.')
     input_fn('After manually signing in (and approving any connection prompt yourself), press Enter: ')
     signed = 'UDEA_SIGNED_IN=True' in browser_command(LOGIN_CHECK).splitlines()

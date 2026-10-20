@@ -187,7 +187,7 @@ def run(root):
   if action=='exit':return 0
   try:
    if action=='login':
-    manager.browser_command(manager.LOGIN_OPEN)
+    manager.open_user_chrome()
     run_dialog(message_dialog(title='Sign in in Chrome',text='Enter your login details on the LMS website.\nYour password is never entered or saved in this app.\n\nAfter signing in, choose Continue.',ok_text='Continue',style=STYLE))
     with console.status('[white]Checking session...'):
      signed='UDEA_SIGNED_IN=True' in manager.browser_command(manager.LOGIN_CHECK).splitlines()
