@@ -77,7 +77,10 @@ def transfer(item, old, root, deep=False):
     except HTTPError as e:
         if e.code==304 and intact:return dict(old,**item,status='unchanged')
         raise
-    tmp=path.with_name(path.name+'.part')
+    import tempfile
+    fd, name = tempfile.mkstemp(prefix='.udea-transfer-', suffix='.part', dir=path.parent)
+    os.close(fd)
+    tmp = Path(name)
     try:
         with response as r,tmp.open('wb') as f:
             content_type=r.headers.get('Content-Type','')
@@ -121,52 +124,157 @@ print('Read',len(data),'modules from signed-in Chrome')
 '''
 
 
-def main():
-    ap=argparse.ArgumentParser(description=__doc__)
-    ap.add_argument('--output',type=Path,default=Path.home()/'Documents'/'UDEA-LMS-Synced')
-    ap.add_argument('--check',action='store_true',help='inventory only; no material downloads')
-    ap.add_argument('--deep',action='store_true',help='ignore HTTP validators and verify full remote contents')
-    ap.add_argument('--limit',type=int,help='maximum materials to process (testing)')
-    args=ap.parse_args();root=args.output.resolve();state=root/'_sync';state.mkdir(parents=True,exist_ok=True)
-    lock=state/'running.lock'
-    try:fd=os.open(lock,os.O_CREAT|os.O_EXCL|os.O_WRONLY)
-    except FileExistsError:raise SystemExit('Refresh already running, or stale _sync/running.lock exists. Check before removing it.')
-    os.close(fd)
-    try:
-        cli=shutil.which('browser-use')
-        if not cli:raise RuntimeError('browser-use CLI is required on this machine')
-        source=state/'inventory-latest.json'
-        source.unlink(missing_ok=True)  # never reuse a stale inventory after failed login
-        code='OUTPUT='+repr(str(source))+'\n'+BROWSER_SCRIPT
-        result=subprocess.run([cli],input=code,encoding='utf-8',capture_output=True)
-        if result.returncode:raise RuntimeError(result.stderr or result.stdout)
-        if not source.exists():raise RuntimeError('Browser did not produce inventory. Approve browser connection if prompted; rerun.')
-        items,links=inventory(json.loads(source.read_text(encoding='utf-8')))
-        manifest=state/'manifest.json';old=json.loads(manifest.read_text()) if manifest.exists() else {}
-        present=set();results=[];errors=[];used={}
-        for x in items:
-            rel='/'.join([x['module'],x['folder'],x['name']])
-            if rel in used and used[rel]!=x['key']:
-                p=Path(rel);rel=str(p.with_name(p.stem+'__'+hashlib.sha256(x['key'].encode()).hexdigest()[:8]+p.suffix)).replace('\\','/')
-            used[rel]=x['key'];x['path']=rel;present.add(x['key'])
-        if args.check:
-            new=sum(x['key'] not in old for x in items)
-            print(f'Inventory: {len(items)} file entries; {new} not previously synced; {len(set(old)-present)} no longer listed. No files deleted.')
-            save_json(state/'check.json',{'files':len(items),'new':new,'no_longer_listed':list(set(old)-present),'links':links})
-            return
-        for i,x in enumerate(items[:args.limit] if args.limit is not None else items,1):
-            print(f"[{i}/{len(items)}] {x['module']} / {x['name']}",flush=True)
-            for attempt in range(3):
-                try:
-                    r=transfer(x,old.get(x['key']),root,args.deep);old[x['key']]=r;results.append(r);save_json(manifest,old);print('  '+r['status'],flush=True);break
-                except Exception as e:
-                    if attempt==2:errors.append({'path':x['path'],'error':str(e)});print('  FAILED: '+str(e),flush=True)
-                    else:time.sleep(attempt+1)
-        save_json(state/'external-links.json',links)
-        counts={s:sum(r['status']==s for r in results) for s in ['new','updated','unchanged']}
-        report={'counts':counts,'failed':errors,'no_longer_listed':list(set(old)-present),'checked_at':datetime.now(timezone.utc).isoformat()}
-        save_json(state/'last-run.json',report);print(json.dumps(report,indent=2));print('Destination:',root)
-        if errors:raise SystemExit(1)
-    finally:lock.unlink(missing_ok=True)
+def prepare_items(items):
+    used = {}
+    for x in items:
+        rel = '/'.join([x['module'], x['folder'], x['name']])
+        if rel.casefold() in used and used[rel.casefold()] != x['key']:
+            p = Path(rel)
+            rel = str(p.with_name(p.stem + '__' + hashlib.sha256(x['key'].encode()).hexdigest()[:8] + p.suffix)).replace('\\', '/')
+        used[rel.casefold()] = x['key']
+        x['path'] = rel
+    return items
 
-if __name__=='__main__':main()
+
+def collect_inventory(root):
+    """Read browser metadata, replacing the cache only after validation succeeds."""
+    state = root / '_sync'
+    state.mkdir(parents=True, exist_ok=True)
+    cli = shutil.which('browser-use')
+    if not cli:
+        raise RuntimeError('browser-use CLI is required on this machine')
+    import tempfile
+    fd, name = tempfile.mkstemp(prefix='inventory-', suffix='.tmp', dir=state)
+    os.close(fd)
+    pending = Path(name)
+    try:
+        code = 'OUTPUT=' + repr(str(pending)) + '\n' + BROWSER_SCRIPT
+        result = subprocess.run([cli], input=code, encoding='utf-8', capture_output=True)
+        if result.returncode:
+            raise RuntimeError('Browser inventory failed. Sign in manually in Chrome and retry.')
+        try:
+            payload = json.loads(pending.read_text(encoding='utf-8'))
+            items, links = inventory(payload)
+            if not payload:
+                raise ValueError('empty inventory')
+            prepare_items(items)
+        except (ValueError, KeyError, TypeError):
+            raise RuntimeError('Browser did not produce valid inventory; cached inventory preserved.') from None
+        pending.replace(state / 'inventory-latest.json')
+        return items, links
+    finally:
+        pending.unlink(missing_ok=True)
+
+
+def metadata_diff(items, previous):
+    current = {x['key']: x for x in items}
+    old = {x['key']: x for x in previous}
+    fields = ('module', 'folder', 'name', 'url', 'listed_size')
+    return {'new': sorted(current.keys() - old.keys()),
+            'changed': sorted(k for k in current.keys() & old.keys()
+                              if any(current[k].get(f) != old[k].get(f) for f in fields)),
+            'no_longer_listed': sorted(old.keys() - current.keys())}
+
+
+def download_batch(items, root, deep=False, output=print):
+    """Checkpoint every completed entry; interrupted transfers clean their .part files."""
+    state = root / '_sync'
+    state.mkdir(parents=True, exist_ok=True)
+    lock = state / 'running.lock'
+    try:
+        fd = os.open(lock, os.O_CREAT | os.O_EXCL | os.O_WRONLY)
+    except FileExistsError:
+        raise RuntimeError('Refresh already running, or stale _sync/running.lock exists. Check before removing it.') from None
+    os.close(fd)
+    results, errors = [], []
+    cancelled = False
+    try:
+        manifest = state / 'manifest.json'
+        old = json.loads(manifest.read_text(encoding='utf-8')) if manifest.exists() else {}
+        try:
+            for i, x in enumerate(items, 1):
+                output(f"[{i}/{len(items)}] {x['module']} / {x['name']} (Ctrl+C to cancel)")
+                for attempt in range(3):
+                    try:
+                        r = transfer(x, old.get(x['key']), root, deep)
+                        old[x['key']] = r
+                        save_json(manifest, old)
+                        results.append(r)
+                        output('  ' + r['status'])
+                        break
+                    except Exception as e:
+                        if attempt == 2:
+                            errors.append({'path': x['path'], 'error': str(e)})
+                            output('  FAILED: ' + str(e))
+                        else:
+                            time.sleep(attempt + 1)
+        except KeyboardInterrupt:
+            cancelled = True
+            save_json(manifest, old)
+            output('Cancelled safely. Completed entries saved; rerun to resume.')
+        counts = {s: sum(r['status'] == s for r in results) for s in ('new', 'updated', 'unchanged')}
+        report = {'counts': counts, 'failed': errors, 'cancelled': cancelled,
+                  'processed': len(results), 'selected': len(items), 'deep': deep,
+                  'checked_at': datetime.now(timezone.utc).isoformat()}
+        save_json(state / 'last-run.json', report)
+        return report
+    finally:
+        lock.unlink(missing_ok=True)
+
+
+VIDEO_TYPES = {'.mp4', '.mkv', '.mov', '.avi', '.webm', '.wmv', '.m4v', '.mpeg', '.mpg'}
+
+
+def filter_items(items, modules, exclude_videos=False):
+    return [x for x in items if x['module'] in modules and not
+            (exclude_videos and Path(x['name']).suffix.lower() in VIDEO_TYPES)]
+
+
+def main(argv=None):
+    ap = argparse.ArgumentParser(description=__doc__)
+    ap.add_argument('--output', type=Path, default=Path.home() / 'Documents' / 'UDEA-LMS-Synced')
+    ap.add_argument('--check', action='store_true', help='metadata inventory only; no material downloads')
+    ap.add_argument('--deep', action='store_true', help='ignore HTTP validators; transfer full contents')
+    ap.add_argument('--limit', type=int, help='maximum materials to process (testing)')
+    ap.add_argument('--module', action='append', help='exact module name; repeat for multiple modules')
+    ap.add_argument('--exclude-videos', action='store_true')
+    args = ap.parse_args(argv)
+    if args.limit is not None and args.limit < 0:
+        ap.error('--limit must be nonnegative')
+    root = args.output.resolve()
+    state = root / '_sync'
+    source = state / 'inventory-latest.json'
+    previous, _ = inventory(json.loads(source.read_text(encoding='utf-8'))) if source.exists() else ([], [])
+    items, links = collect_inventory(root)
+    modules = sorted({x['module'] for x in items})
+    if args.module and set(args.module) - set(modules):
+        ap.error('Unknown module; use exact names from the manager statistics.')
+    diff = metadata_diff(items, previous)
+    save_json(state / 'external-links.json', links)
+    if args.check:
+        report = dict(diff, files=len(items), metadata_only=True,
+                      checked_at=datetime.now(timezone.utc).isoformat())
+        save_json(state / 'check.json', report)
+        print('Metadata only; no remote content checked. No files deleted.')
+        print(json.dumps(report, indent=2))
+        return 0
+    chosen = filter_items(items, args.module or modules, args.exclude_videos)
+    if args.limit is not None:
+        chosen = chosen[:args.limit]
+    report = download_batch(chosen, root, deep=args.deep)
+    report['no_longer_listed'] = diff['no_longer_listed']
+    save_json(state / 'last-run.json', report)
+    print(json.dumps(report, indent=2))
+    print('Destination:', root)
+    return 130 if report['cancelled'] else (1 if report['failed'] else 0)
+
+
+if __name__ == '__main__':
+    try:
+        raise SystemExit(main())
+    except KeyboardInterrupt:
+        print('Cancelled before transfers started. Cached inventory preserved.')
+        raise SystemExit(130)
+    except (RuntimeError, OSError, ValueError) as e:
+        print(str(e), file=sys.stderr)
+        raise SystemExit(1)

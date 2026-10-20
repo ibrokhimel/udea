@@ -4,6 +4,7 @@ Private university workspace: original course files, AI-assisted study notes, as
 
 ## Start here
 
+- **[UDEA Materials Manager](scripts/MANAGER.md)** — double-click `UDEA Manager.bat` for login, check-only scans, module statistics and controlled downloads. Nothing downloads on startup.
 - **[Study map](study/wiki/index.md)** — browse all five modules and weekly topics.
 - **[Glossary A–L](study/wiki/glossary.md)** / **[M–Z](study/wiki/glossary-part-2.md)** — clear definitions linked to lessons.
 - **[Assignment briefs & handbooks](requirements/)** — original documents, grouped by module.
