@@ -185,7 +185,7 @@ def run(root, input_fn=input, output=print, config_path=None):
         output(cache_label(root))
         output('1 Sign in / check session\n2 Check updates (metadata only)\n3 Local statistics\n'
                '4 Download selected modules or all\n5 Open local folder\n6 Reports and version backups\n'
-               '7 Change destination\n0 Exit')
+               '7 Change destination\n8 Sync my university context (local only)\n9 Read my AI context\n0 Exit')
         try:
             choice = input_fn('Choose: ').strip()
         except (EOFError, KeyboardInterrupt):
@@ -225,6 +225,15 @@ def run(root, input_fn=input, output=print, config_path=None):
                 if input_fn(f'Use {destination}? Type yes: ').strip().lower() == 'yes':
                     refresh.save_json(config_path or default_config(), {'destination': str(destination)})
                     root = destination
+            elif choice == '8':
+                if input_fn('Export personal academic context locally (not to GitHub)? Type yes: ').strip().lower() == 'yes':
+                    import university_sync
+                    bundle = university_sync.sync(root)
+                    output('Personal AI context saved: ' + str(bundle / 'index.md'))
+            elif choice == '9':
+                import university_sync
+                bundle = university_sync.latest_bundle(root)
+                output((bundle / 'index.md').read_text(encoding='utf-8') if bundle else 'No personal export yet. Choose Sync first.')
             else:
                 output('Invalid menu choice.')
         except EOFError:

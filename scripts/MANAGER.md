@@ -7,9 +7,9 @@ Double-click **UDEA Manager.bat** or **Refresh Materials.bat**. Both now open th
 - **Up / Down** (or **j / k**) moves the menu highlight; **Enter** opens the selected action.
 - **Space** ticks modules; **a** selects or clears all; **Enter** confirms a nonempty selection.
 - **Tab / Shift+Tab** moves focus in confirmation dialogs; **Enter** activates the focused button.
-- **Esc** or **q** goes back from a results panel; **q** exits from the home screen.
+- **Backspace**, **Esc** or **q** goes back from a results panel; Backspace deletes normally when an input field is present, and does not exit the home screen. **q** exits from home.
 - Results panels support arrow keys, Page Up/Down, mouse scrolling and a scrollbar.
-- The home panel shows saved entries, unique contents, destination, cache age, contextual help and the most recent action status. Download progress uses a colored live spinner plus filename/entry progress; Ctrl+C cancellation and all backend safeguards remain unchanged.
+- The home panel shows saved entries, unique contents, destination, cache age, contextual help and the most recent action status. Download progress uses a monochrome live spinner plus filename/entry progress; Ctrl+C cancellation and all backend safeguards remain unchanged.
 
 Run `python scripts/udea_tui.py` for the styled UI. `python scripts/udea_manager.py` remains the plain numbered fallback for redirected input, screen readers, minimal terminals or automated smoke tests. No browser opens and nothing downloads on startup in either interface.
 
@@ -25,6 +25,10 @@ Run `python scripts/udea_tui.py` for the styled UI. `python scripts/udea_manager
 - **0 Exit:** does nothing else. Invalid menu input is rejected safely. Ctrl+C at a prompt cancels that action; Ctrl+C at the main menu exits.
 
 The header always shows destination, offline cache age in seconds and the fact that metadata is not a content check. It never claims a cached login is currently valid. No background task, scheduler, GitHub push, or automatic download is installed.
+
+## Personal university knowledge base
+
+The styled menu adds **Sync my university** and **Read my AI context**. The former asks permission, then exports allowlisted academic profile, current timetable, module/assessment dates and attendance from your signed-in LMS; the latter reads the latest export offline. The plain fallback uses options **8** and **9**. Both export locally to `<download folder>/_personal/`, never to GitHub. See [UNIVERSITY_SYNC.md](UNIVERSITY_SYNC.md) and the repo's [AI_START_HERE.md](../AI_START_HERE.md) for using the files with any AI. Start from `_personal/index.md`, check fetched timestamps and the timetable week, and do not treat assessment start times as submission deadlines.
 
 ## Downloads and recovery
 

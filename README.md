@@ -1,10 +1,15 @@
 # UDEA — courses, requirements & projects
 
-Private university workspace: original course files, AI-assisted study notes, assignment requirements, and project work in one place.
+Private, vendor-neutral university knowledge base for **any AI**: original course sources, study notes, assignment requirements and projects. Optional personal academic exports add student context, timetable and upcoming assessment dates locally, with provenance and freshness information.
+
+The manager is a collection/refresh tool, not the purpose of the database. An AI should use these sources to answer questions about university life, study content and academic commitments.
 
 ## Start here
 
+- **[AI start-here guide](AI_START_HERE.md)** — one entry point for any AI: where to find personal context, course knowledge and project work, with source and freshness rules.
+
 - **[UDEA Materials Manager](scripts/MANAGER.md)** — double-click `UDEA Manager.bat` for login, check-only scans, module statistics and controlled downloads. Nothing downloads on startup.
+- **[Personal university context](scripts/UNIVERSITY_SYNC.md)** — use **Sync my university** to export your profile, timetable, assessments and attendance into your local materials folder. Start an AI at `_personal/index.md`; personal exports are excluded from Git.
 - **[Study map](study/wiki/index.md)** — browse all five modules and weekly topics.
 - **[Glossary A–L](study/wiki/glossary.md)** / **[M–Z](study/wiki/glossary-part-2.md)** — clear definitions linked to lessons.
 - **[Assignment briefs & handbooks](requirements/)** — original documents, grouped by module.

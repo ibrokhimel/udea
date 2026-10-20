@@ -47,6 +47,8 @@ ACTIONS=[('login','Sign in / session','Open Chrome and complete sign-in on the r
  ('check','Check for changes','Metadata scan only. No material files are downloaded.'),
  ('stats','Materials dashboard','Per-module counts, file types, disk usage and unique content.'),
  ('download','Download / refresh','Select modules with Space, review options, then confirm.'),
+ ('university','Sync my university','Export your student context, timetable and academic dates for any AI. Local-only.'),
+ ('context','Read my AI context','Open the latest personal university knowledge-base index. No network.'),
  ('folder','Open materials folder','Open your current download destination in Explorer.'),
  ('history','Reports & older versions','Review the last check, download report and saved backups.'),
  ('settings','Download destination','Choose where future downloads and sync state are stored.'),
@@ -73,7 +75,7 @@ def menu_app(root,input=None,output=None,last='Ready. Choose an action; nothing 
   rows=[]
   for i,(_,name,_) in enumerate(ACTIONS):
    rows.append(('class:selected' if i==index[0] else 'class:menu',
-                ('  > ' if i==index[0] else '    ')+name+'\n\n'))
+                ('  > ' if i==index[0] else '    ')+name+'\n'))
   return rows
  def detail():
   return [('class:accent','\n  '+ACTIONS[index[0]][1]+'\n\n'),
@@ -210,6 +212,19 @@ def run(root):
      lines.extend([module,'-'*len(module),f"LMS: {s['lms_entries'] if s['lms_entries'] is not None else 'unknown'}  |  Saved entries: {s['local_entries']}  |  Unique contents: {s['unique_sha256']}",
                    f"Size: {human_bytes(s['disk_bytes'])}", 'Types: '+', '.join(f'{k}: {v}' for k,v in s['types'].items()),''])
     viewer('Materials dashboard','\n'.join(lines));last='Statistics updated locally. No network used.'
+   elif action=='university':
+    if ask('Personal university context','Export your student profile, timetable, module assessments and attendance?\n\nSaved locally beneath the download folder. No passwords, tokens, home address, phone numbers or GitHub uploads.'):
+     import university_sync
+     with console.status('[white]Reading your university context from the LMS...'):
+      bundle=university_sync.sync(root)
+     viewer('My university - AI context',(bundle/'index.md').read_text(encoding='utf-8'))
+     last='Personal university context updated locally.'
+    else:last='Personal sync cancelled.'
+   elif action=='context':
+    import university_sync
+    bundle=university_sync.latest_bundle(root)
+    if bundle:viewer('My university - AI context',(bundle/'index.md').read_text(encoding='utf-8'))
+    else:viewer('No personal context yet','Choose Sync my university first. This view never connects to the LMS.')
    elif action=='download':last=download(root,console)
    elif action=='folder':
     if root.is_dir():manager.os.startfile(str(root));last='Opened materials folder.'
