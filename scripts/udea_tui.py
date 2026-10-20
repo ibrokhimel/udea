@@ -14,14 +14,14 @@ import udea_manager as manager
 import refresh_materials as refresh
 
 STYLE=Style.from_dict({
- '':'bg:#101722 #d6e1ef','header':'bg:#182536 #70e8c5 bold',
- 'subtitle':'#8ba1bb','selected':'bg:#20473f #8affda bold',
- 'menu':'#b2c3d8','accent':'#70e8c5 bold','hint':'bg:#182536 #8ba1bb',
- 'frame.border':'#34516b','frame.label':'#70e8c5 bold','warning':'#ffcb6b',
- 'dialog':'bg:#101722','dialog.body':'bg:#101722 #d6e1ef',
- 'dialog frame.label':'#70e8c5 bold','button.focused':'bg:#70e8c5 #101722 bold',
- 'text-area':'bg:#101722 #d6e1ef','scrollbar.background':'bg:#182536',
- 'scrollbar.button':'bg:#70e8c5'})
+ '':'bg:#000000 #ffffff','header':'bold',
+ 'subtitle':'','selected':'bg:#ffffff #000000 bold',
+ 'menu':'','accent':'bold','hint':'',
+ 'frame.border':'#ffffff','frame.label':'bold','warning':'bold',
+ 'dialog':'bg:#000000','dialog.body':'bg:#000000 #ffffff',
+ 'dialog frame.label':'bold','button.focused':'bg:#ffffff #000000 bold',
+ 'text-area':'bg:#000000 #ffffff','scrollbar.background':'bg:#000000',
+ 'scrollbar.button':'bg:#ffffff'})
 ACTIONS=[('login','Sign in / session','Open Chrome and complete sign-in on the real LMS website.'),
  ('check','Check for changes','Metadata scan only. No material files are downloaded.'),
  ('stats','Materials dashboard','Per-module counts, file types, disk usage and unique content.'),
@@ -135,7 +135,7 @@ def ask(title,text):
 
 def download(root,console):
  if ask('Inventory','Check the LMS for fresh metadata first? No = use the cached snapshot.'):
-  with console.status('[cyan]Reading signed-in LMS inventory...'):
+  with console.status('[white]Reading signed-in LMS inventory...'):
    items,links=refresh.collect_inventory(root)
  else:items,links=manager.cached_items(root)
  modules=sorted({x['module'] for x in items})
@@ -149,10 +149,10 @@ def download(root,console):
  if not ask('Confirm download',f'{len(chosen)} entries selected\nSize hint: {human_bytes(estimate)} (LMS estimates can be wrong)\nDestination: {root}\n\nUnchanged files can still require transfers. Older versions are kept.\nStart downloading?'):
   return 'Download cancelled before starting.'
  refresh.save_json(root/'_sync/external-links.json',links)
- console.print('[bold cyan]Downloading selected materials[/]  [dim]Ctrl+C cancels safely[/]')
- with console.status('[cyan]Starting downloads...') as status:
+ console.print('[bold white]Downloading selected materials[/]  [dim]Ctrl+C cancels safely[/]')
+ with console.status('[white]Starting downloads...') as status:
   def progress(line):
-   status.update('[cyan]'+str(line).replace('[','\\['))
+   status.update('[white]'+str(line).replace('[','\\['))
    console.print(str(line),markup=False)
   report=refresh.download_batch(chosen,root,deep=deep,output=progress)
  viewer('Download results',json.dumps(report,indent=2))
@@ -160,7 +160,7 @@ def download(root,console):
 
 
 def run(root):
- console=Console();last='Ready. Nothing downloads until you confirm.'
+ console=Console(color_system=None,highlight=False);last='Ready. Nothing downloads until you confirm.'
  while True:
   action=menu_app(root,last=last).run()
   if action=='exit':return 0
@@ -168,12 +168,12 @@ def run(root):
    if action=='login':
     manager.browser_command(manager.LOGIN_OPEN)
     message_dialog(title='Sign in in Chrome',text='Enter your login details on the LMS website.\nYour password is never entered or saved in this app.\n\nAfter signing in, choose Continue.',ok_text='Continue',style=STYLE).run()
-    with console.status('[cyan]Checking session...'):
+    with console.status('[white]Checking session...'):
      signed='UDEA_SIGNED_IN=True' in manager.browser_command(manager.LOGIN_CHECK).splitlines()
     last='Signed in (checked now).' if signed else 'Not signed in. Try again.'
    elif action=='check':
     previous,_=manager.cached_items(root)
-    with console.status('[cyan]Checking for new LMS materials (metadata only)...'):
+    with console.status('[white]Checking for new LMS materials (metadata only)...'):
      items,links=refresh.collect_inventory(root)
     report=dict(refresh.metadata_diff(items,previous),files=len(items),metadata_only=True,
                 checked_at=refresh.datetime.now(refresh.timezone.utc).isoformat())
@@ -181,7 +181,7 @@ def run(root):
     viewer('Changes - no material downloads',json.dumps(report,indent=2));last=f'Checked {len(items)} LMS entries. No materials downloaded.'
    elif action=='stats':
     items,_=manager.cached_items(root)
-    with console.status('[cyan]Counting local files and verifying unique contents...'):
+    with console.status('[white]Counting local files and verifying unique contents...'):
      stats=manager.module_stats(root,items if (root/'_sync/inventory-latest.json').exists() else None,
                                 manager.read_json(root/'_sync/manifest.json',{}))
     lines=[manager.cache_label(root),'']

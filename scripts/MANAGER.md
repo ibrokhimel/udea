@@ -1,6 +1,6 @@
 # UDEA Materials Manager
 
-Double-click **UDEA Manager.bat** or **Refresh Materials.bat**. Both now open the full-screen **colored keyboard UI**, not the old numbered input menu and not an immediate download. Uses `prompt_toolkit` and `rich` (already installed on this PC), plus the existing Python and `browser-use` setup.
+Double-click **UDEA Manager.bat** or **Refresh Materials.bat**. Both now open the full-screen **black-and-white keyboard UI**, not the old numbered input menu and not an immediate download. Uses `prompt_toolkit` and `rich` (already installed on this PC), plus the existing Python and `browser-use` setup.
 
 ## Keyboard controls
 
