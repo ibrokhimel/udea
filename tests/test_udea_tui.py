@@ -48,4 +48,34 @@ class TUITests(unittest.TestCase):
    t.download(Path('C:/test'),Mock())
    batch.assert_not_called()
 
+ def test_backspace_cancels_module_picker(self):
+  import udea_tui as t
+  with create_pipe_input() as pipe:
+   app=t.modules_app(['Design'],input=pipe,output=DummyOutput())
+   pipe.send_text('\x7f \r')
+   self.assertIsNone(app.run())
+ def test_backspace_leaves_home_open(self):
+  import udea_tui as t
+  with tempfile.TemporaryDirectory() as tmp,create_pipe_input() as pipe:
+   app=t.menu_app(Path(tmp),input=pipe,output=DummyOutput())
+   pipe.send_text('\x7f\x1b[B\r')
+   self.assertEqual(app.run(),'check')
+ def test_backspace_edits_input_but_exits_readonly_screen(self):
+  import udea_tui as t
+  from prompt_toolkit import Application
+  from prompt_toolkit.key_binding import KeyBindings
+  from prompt_toolkit.layout import Layout
+  from prompt_toolkit.widgets import TextArea
+  for readonly in [True,False]:
+   with create_pipe_input() as pipe:
+    area=TextArea(text='abc',read_only=readonly)
+    area.buffer.cursor_position=3
+    keys=KeyBindings()
+    @keys.add('enter')
+    def done(e):e.app.exit(result=area.text)
+    app=Application(layout=Layout(area),key_bindings=keys,input=pipe,output=DummyOutput())
+    t.bind_backspace(app,lambda e:e.app.exit(result='back'))
+    pipe.send_text('\x7f\r')
+    self.assertEqual(app.run(),'back' if readonly else 'ab')
+
 if __name__=='__main__':unittest.main()

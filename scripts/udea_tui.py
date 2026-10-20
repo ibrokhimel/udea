@@ -13,6 +13,27 @@ from rich.console import Console
 import udea_manager as manager
 import refresh_materials as refresh
 
+def bind_backspace(app, handler):
+ """Back navigation only on screens without any editable input field."""
+ from prompt_toolkit.filters import Condition
+ from prompt_toolkit.layout.controls import BufferControl
+ from prompt_toolkit.key_binding import merge_key_bindings
+ keys=KeyBindings()
+ @Condition
+ def no_input():
+  return not any(isinstance(c,BufferControl) and not c.buffer.read_only()
+                 for c in app.layout.find_all_controls())
+ @keys.add('backspace',filter=no_input,eager=True)
+ def go_back(event):handler(event)
+ app.key_bindings=merge_key_bindings([app.key_bindings or KeyBindings(),keys])
+ return app
+
+
+def run_dialog(app):
+ def cancel(event):event.app.exit(exception=KeyboardInterrupt())
+ return bind_backspace(app,cancel).run()
+
+
 STYLE=Style.from_dict({
  '':'bg:#000000 #ffffff','header':'bold',
  'subtitle':'','selected':'bg:#ffffff #000000 bold',
@@ -111,9 +132,9 @@ def modules_app(modules,input=None,output=None):
  def cancel(e):e.app.exit(result=None)
  body=HSplit([header('Select modules'),Frame(Window(FormattedTextControl(rows)),title='Modules'),
   Window(FormattedTextControl(lambda:[('class:warning','  '+warning[0])]),height=2),
-  Window(FormattedTextControl([('class:hint','  Up/Down: move   Space: tick   a: all/none   Enter: continue   Esc: cancel')]),height=1)])
- return Application(layout=Layout(body),key_bindings=keys,style=STYLE,full_screen=True,
-                    input=input,output=output)
+  Window(FormattedTextControl([('class:hint','  Up/Down: move   Space: tick   a: all/none   Enter: continue   Backspace / Esc: cancel')]),height=1)])
+ return bind_backspace(Application(layout=Layout(body),key_bindings=keys,style=STYLE,full_screen=True,
+                    input=input,output=output),cancel)
 
 
 def viewer(title,text):
@@ -124,13 +145,13 @@ def viewer(title,text):
  @keys.add('q')
  def back(e):e.app.exit()
  body=HSplit([header(title),Frame(area,title=title),
-  Window(FormattedTextControl([('class:hint','  Arrows / PageUp / PageDown: scroll   Esc / q: back')]),height=1)])
- Application(layout=Layout(body,focused_element=area),key_bindings=keys,style=STYLE,
-             full_screen=True,mouse_support=True).run()
+  Window(FormattedTextControl([('class:hint','  Arrows / PageUp / PageDown: scroll   Backspace / Esc / q: back')]),height=1)])
+ bind_backspace(Application(layout=Layout(body,focused_element=area),key_bindings=keys,style=STYLE,
+             full_screen=True,mouse_support=True),back).run()
 
 
 def ask(title,text):
- return yes_no_dialog(title=title,text=text,yes_text='Yes',no_text='No',style=STYLE).run()
+ return run_dialog(yes_no_dialog(title=title,text=text,yes_text='Yes',no_text='No',style=STYLE))
 
 
 def download(root,console):
@@ -167,7 +188,7 @@ def run(root):
   try:
    if action=='login':
     manager.browser_command(manager.LOGIN_OPEN)
-    message_dialog(title='Sign in in Chrome',text='Enter your login details on the LMS website.\nYour password is never entered or saved in this app.\n\nAfter signing in, choose Continue.',ok_text='Continue',style=STYLE).run()
+    run_dialog(message_dialog(title='Sign in in Chrome',text='Enter your login details on the LMS website.\nYour password is never entered or saved in this app.\n\nAfter signing in, choose Continue.',ok_text='Continue',style=STYLE))
     with console.status('[white]Checking session...'):
      signed='UDEA_SIGNED_IN=True' in manager.browser_command(manager.LOGIN_CHECK).splitlines()
     last='Signed in (checked now).' if signed else 'Not signed in. Try again.'
