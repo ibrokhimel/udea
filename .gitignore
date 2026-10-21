@@ -13,3 +13,11 @@ Thumbs.db
 _personal/
 _sync/
 _versions/
+
+# Local knowledge-base content; repository is extractor-only
+/materials/
+/requirements/
+/study/
+/projects/
+/catalog/
+/AI_START_HERE.md

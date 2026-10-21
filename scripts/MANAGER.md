@@ -28,7 +28,7 @@ The header always shows destination, offline cache age in seconds and the fact t
 
 ## Personal university knowledge base
 
-The styled menu adds **Sync my university** and **Read my AI context**. The former asks permission, then exports allowlisted academic profile, current timetable, module/assessment dates and attendance from your signed-in LMS; the latter reads the latest export offline. The plain fallback uses options **8** and **9**. Both export locally to `<download folder>/_personal/`, never to GitHub. See [UNIVERSITY_SYNC.md](UNIVERSITY_SYNC.md) and the repo's [AI_START_HERE.md](../AI_START_HERE.md) for using the files with any AI. Start from `_personal/index.md`, check fetched timestamps and the timetable week, and do not treat assessment start times as submission deadlines.
+The styled menu adds **Sync my university** and **Read my AI context**. The former asks permission, then exports allowlisted academic profile, current timetable, module/assessment dates and attendance from your signed-in LMS; the latter reads the latest export offline. The plain fallback uses options **8** and **9**. Both export locally to `<download folder>/_personal/`, never to GitHub. See [UNIVERSITY_SYNC.md](UNIVERSITY_SYNC.md) for using the exported files with any AI. Start from `_personal/index.md`, check fetched timestamps and the timetable week, and do not treat assessment start times as submission deadlines.
 
 ## Downloads and recovery
 
