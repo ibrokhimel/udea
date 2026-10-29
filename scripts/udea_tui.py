@@ -37,7 +37,10 @@ def run_dialog(app):
 STYLE=Style.from_dict({
  '':'bg:#000000 #ffffff','header':'bold',
  'subtitle':'','selected':'bg:#ffffff #000000 bold',
- 'menu':'','accent':'bold','hint':'',
+ # Explicit black: prompt_toolkit's defaults paint these grey/blue.
+ 'menu':'bg:#000000 #ffffff','accent':'bold','hint':'',
+ 'dialog.body text-area':'bg:#000000 #ffffff','shadow':'bg:#000000',
+ 'dialog shadow':'bg:#000000','dialog.body shadow':'bg:#000000',
  'frame.border':'#ffffff','frame.label':'bold','warning':'bold',
  'dialog':'bg:#000000','dialog.body':'bg:#000000 #ffffff',
  'dialog frame.label':'bold','button.focused':'bg:#ffffff #000000 bold',
