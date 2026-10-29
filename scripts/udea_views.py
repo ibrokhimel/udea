@@ -1,16 +1,9 @@
 """Plain-text views of LMS data for the `udea` console commands. Pure functions, no network."""
-from datetime import datetime, timedelta, timezone
+import calendar as cal
+from datetime import datetime
 
-TZ = timezone(timedelta(hours=5), 'Asia/Tashkent')
-DAYS = ('monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday', 'sunday')
-
-
-def obj(value):
-    return value if isinstance(value, dict) else {}
-
-
-def rows(value):
-    return value if isinstance(value, list) else []
+import udea_data as data
+from udea_data import TZ, DAYS, obj, rows
 
 
 def text(value, missing='-'):
@@ -19,9 +12,12 @@ def text(value, missing='-'):
 
 def when(ms, fmt='%a %d %b %H:%M'):
     """Unix milliseconds -> Tashkent local time; anything else is unknown."""
-    if type(ms) in (int, float) and 946684800000 <= ms <= 4102444800000:
-        return datetime.fromtimestamp(ms / 1000, TZ).strftime(fmt)
-    return None
+    dt = data.local(ms)
+    return dt.strftime(fmt) if dt else None
+
+
+def short(iso_text, fmt='%a %d %b %H:%M'):
+    return datetime.fromisoformat(iso_text).strftime(fmt) if iso_text else None
 
 
 def table(headers, values):
@@ -32,83 +28,74 @@ def table(headers, values):
 
 
 def module_label(m):
-    m = obj(m)
-    code = obj(m.get('module')).get('code')
-    return (text(code) + '  ' if code else '') + text(obj(m.get('module')).get('title') or m.get('title'))
+    return (text(data.code(m)) + '  ' if data.code(m) else '') + text(data.title(m))
 
 
-def classes(dashboard, day=None):
-    t = obj(obj(dashboard).get('timetable'))
-    out = []
-    for name in DAYS if day is None else (day,):
-        for c in rows(t.get(name)):
-            c = obj(c)
-            period = obj(c.get('period'))
-            out.append((name.title()[:3], text(period.get('starttime')) + '-' + text(period.get('endtime')),
-                        text(obj(c.get('subject')).get('name')), text(obj(c.get('classroom')).get('name')),
-                        text(obj(c.get('teacher')).get('teacherName')), text(obj(c.get('status')).get('label'), '')))
-    return out
+def label(record):
+    return (text(record['code']) + '  ' if record['code'] else '') + text(record['title'])
 
 
-def week_bounds(dashboard):
-    t = obj(obj(dashboard).get('timetable'))
-    return when(t.get('tw_start_date'), '%d %b'), when(t.get('tw_end_date'), '%d %b %Y')
+CLASS_HEADERS = ['Day', 'Time', 'Module', 'Room', 'Teacher', 'Status']
+
+
+def class_rows(found):
+    return [(c['day'].title()[:3], text(c['start']) + '-' + text(c['end']), c['module'], c['room'], c['teacher'], text(c['status'], ''))
+            for c in found]
 
 
 def timetable(dashboard, today_only=False, now=None):
     now = now or datetime.now(TZ)
-    start, end = week_bounds(dashboard)
+    w = data.week(dashboard, DAYS[now.weekday()] if today_only else None)
+    start, end = short(w['week_start'], '%d %b'), short(w['week_end'], '%d %b %Y')
     head = 'Week ' + (start + ' - ' + end if start and end else 'unknown')
     if today_only:
-        day = DAYS[now.weekday()]
-        found = classes(dashboard, day)
-        title = 'Today, ' + now.strftime('%a %d %b') + ' (' + head + ')'
-        if not found:
-            return title + '\n\nNo classes listed for today.'
-        return title + '\n\n' + table(['Day', 'Time', 'Module', 'Room', 'Teacher', 'Status'], found)
-    found = classes(dashboard)
-    if not found:
-        return head + '\n\nNo classes listed this week.'
-    return head + '\n\n' + table(['Day', 'Time', 'Module', 'Room', 'Teacher', 'Status'], found)
+        head = 'Today, ' + now.strftime('%a %d %b') + ' (' + head + ')'
+    if not w['classes']:
+        return head + '\n\nNo classes listed ' + ('for today.' if today_only else 'this week.')
+    return head + '\n\n' + table(CLASS_HEADERS, class_rows(w['classes']))
 
 
 def dates(dashboard):
-    d = obj(dashboard)
-    upcoming = sorted(rows(d.get('upcoming_deadlines')), key=lambda x: obj(x).get('date') or 0)
+    d = data.dates(dashboard)
     out = ['Upcoming dates (LMS calendar dates; check the assessment brief for exact submission times)', '']
-    out.append(table(['When', 'Module', 'Title', 'Type'], [
-        (when(obj(x).get('date')), obj(x).get('code'), obj(x).get('title'), obj(x).get('type')) for x in upcoming])
-        if upcoming else 'No upcoming dates listed.')
-    assessments = [(when(obj(a).get('start_date')) or obj(a).get('dates_text'), obj(obj(m).get('module')).get('code') or obj(m).get('title'),
-                    obj(obj(a).get('component_type')).get('label'), obj(a).get('weight'))
-                   for m in rows(d.get('modules')) for a in rows(obj(m).get('assessment_criteria'))]
-    if assessments:
+    out.append(table(['When', 'Module', 'Title', 'Type'], [(short(x['when']), x['module_code'], x['title'], x['type']) for x in d['upcoming']])
+               if d['upcoming'] else 'No upcoming dates listed.')
+    if d['assessments']:
         out += ['', 'Assessment schedule (start date is not necessarily a deadline)', '',
-                table(['Starts', 'Module', 'Assessment', 'Weight %'], assessments)]
+                table(['Starts', 'Module', 'Assessment', 'Weight %'], [
+                    (short(a['starts']) or a['dates_text'], a['module_code'], a['assessment'], a['weight']) for a in d['assessments']])]
     return '\n'.join(out)
 
 
 def grades(dashboard):
     out = []
-    for m in rows(obj(dashboard).get('modules')):
-        m = obj(m)
-        out.append(module_label(m) + '    overall: ' + text(m.get('overall_mark'), 'not published'))
-        marks = [(obj(a.get('component_type')).get('label'), a.get('weight'), a.get('mark'), a.get('mark_status'))
-                 for a in map(obj, rows(m.get('assessment_criteria')))]
+    for m in data.grades(dashboard):
+        out.append(label(m) + '    overall: ' + text(m['overall_mark'], 'not published'))
+        marks = [(a['assessment'], a['weight'], a['mark'], a['mark_status']) for a in m['assessments']]
         out.append(table(['Assessment', 'Weight %', 'Mark', 'Status'], marks) if marks else '  (no assessments listed)')
         out.append('')
     return '\n'.join(out).rstrip() or 'No modules for this term.'
 
 
 def attendance(dashboard):
-    found = [(obj(a).get('module_name'), obj(a).get('absent_hours')) for a in rows(obj(dashboard).get('attendance_info'))]
+    found = [(a['module'], a['absent_hours']) for a in data.attendance(dashboard)]
     return table(['Module', 'Absent hours'], found) if found else 'No attendance records listed.'
 
 
 def modules(dashboard):
-    found = [(i, module_label(m), obj(m).get('credit'), obj(m).get('module_teachers_str'))
-             for i, m in enumerate(rows(obj(dashboard).get('modules')), 1)]
+    found = [(m['number'], label(m), m['credits'], m['teachers']) for m in data.modules(dashboard)]
     return table(['#', 'Module', 'Credits', 'Teachers'], found) if found else 'No modules for this term.'
+
+
+def results(dashboard):
+    r = data.results(dashboard)
+    if not r['modules']:
+        return 'No modules for this term.'
+    body = table(['Module', 'Credits', 'Overall mark'], [(label(m), m['credits'], text(m['overall_mark'], 'not published'))
+                                                         for m in r['modules']])
+    avg = '%.1f%%' % r['weighted_average'] if r['weighted_average'] is not None else 'none yet (no published marks)'
+    return body + '\n\nCredits: %g in total, %g with a published mark\nCredit-weighted average: %s' % (
+        r['credits_total'], r['credits_with_mark'], avg)
 
 
 def pick_module(dashboard, query):
@@ -133,9 +120,8 @@ def can_submit(a):
 
 def assessments(module):
     """Numbered assessments of one module, showing which accept uploads."""
-    found = [(i, obj(a.get('component_type')).get('label'), a.get('weight'), when(a.get('start_date')) or a.get('dates_text'),
-              'yes' if can_submit(a) else 'no', a.get('current_attempt'), a.get('mark'))
-             for i, a in enumerate(map(obj, rows(obj(module).get('assessment_criteria'))), 1)]
+    found = [(a['number'], a['assessment'], a['weight'], short(a['starts']) or a['dates_text'],
+              'yes' if a['upload_box'] else 'no', a['attempt'], a['mark']) for a in data.assessments(module)]
     if not found:
         return module_label(module) + '\n\nNo assessments listed.'
     return module_label(module) + '\n\n' + table(['#', 'Assessment', 'Weight %', 'Date', 'Upload box', 'Attempt', 'Mark'], found)
@@ -146,6 +132,43 @@ def pick_assessment(module, number):
     if not 1 <= number <= len(found):
         raise ValueError('Assessment number out of range; see `udea assessments`.')
     return obj(found[number - 1])
+
+
+def calendar(found, year, month):
+    """Month grid (Monday first): teaching weeks label their row, other events star their days and are listed below."""
+    everything = data.month_events(found, year, month)
+    weeks = [e for e in everything if e['type'] == 'TEACHING_WEEK']
+    inside = [e for e in everything if e['type'] != 'TEACHING_WEEK']
+    day_text = lambda d: '%04d-%02d-%02d' % (year, month, d)
+    covers = lambda e, d: e['start'] <= day_text(d) <= (e['end'] or e['start'])
+    marked = {d for e in inside for d in range(1, cal.monthrange(year, month)[1] + 1) if covers(e, d)}
+    lines = [datetime(year, month, 1).strftime('%B %Y'), 'Mo  Tu  We  Th  Fr  Sa  Su']
+    for wk in cal.monthcalendar(year, month):
+        row = ' '.join(('%2d%s' % (d, '*' if d in marked else ' ')) if d else '   ' for d in wk)
+        days = [d for d in wk if d]
+        teaching = next((e['title'] for e in weeks if any(covers(e, d) for d in days)), None)
+        lines.append((row + ('   ' + teaching if teaching else '')).rstrip())
+    if not inside:
+        return '\n'.join(lines) + '\n\nNo events this month.'
+    span = lambda e: short(e['start'] + 'T00:00', '%a %d %b') + (' - ' + short(e['end'] + 'T00:00', '%a %d %b') if e['end'] and e['end'] != e['start'] else '')
+    return '\n'.join(lines) + '\n\n' + table(['When', 'Event', 'Type'], [(span(e), e['title'], e['type']) for e in inside])
+
+
+def library(found, total, limit):
+    if not found:
+        return 'No books match. Try fewer words, or `udea library` to see categories.'
+    shown = found[:limit]
+    body = table(['Id', 'Title', 'Author', 'Year', 'Category'], [
+        (b['id'], (b['title'] or '')[:60], (b['author'] or '')[:30], b['year'], b['category']) for b in shown])
+    more = '\n\nShowing %d of %d matches (library has %d). Use --limit or more words.' % (len(shown), len(found), total) if len(found) > len(shown) else ''
+    return body + more + '\nDownload one with `udea book ID`.'
+
+
+def categories(found):
+    counts = {}
+    for b in found:
+        counts[b['category'] or '(none)'] = counts.get(b['category'] or '(none)', 0) + 1
+    return table(['Category', 'Books'], sorted(counts.items(), key=lambda kv: -kv[1]))
 
 
 def files(items):

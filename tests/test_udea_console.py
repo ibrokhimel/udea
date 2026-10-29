@@ -339,5 +339,98 @@ class SubmitTests(unittest.TestCase):
         self.assertIn('No assessments listed', views.assessments(DASHBOARD['modules'][1]))
 
 
+EVENTS = [
+    {'title': 'Teaching week 8', 'type': 'TEACHING_WEEK', 'start_date': 1762714800000, 'end_date': 1763146800000},
+    {'title': 'Exam (Programming)', 'type': 'ASSESSMENT_WEEK', 'start_date': 1762110000000, 'end_date': None},
+    {'title': 'Bad', 'type': 'DEADLINE', 'start_date': 'nope'}]
+LIBRARY = {'files': [
+    {'id': 1, 'title': 'Python for Data Analysis', 'author': 'W. McKinney', 'published_year': 2022, 'category': {'title': 'Digital technology'},
+     'file_type': 'TEXTBOOK', 'attachment': {'original_name': 'py.pdf', 'original_url': 'https://api.edulab.app/f/py.pdf', 'file_size': 2048,
+                                             'jwt': 'SECRET-JWT'}},
+    {'id': 2, 'title': 'War and Peace', 'author': 'L. Tolstoy', 'published_year': 1869, 'category': {'title': 'Belles lettres'},
+     'file_type': 'ARTISTIC_LITERATURE', 'attachment': {}}]}
+
+
+class DataApi(FakeApi):
+    def get(self, path, params=None):
+        if path not in ('calendar/event/student/', 'e_library/all'):
+            return super().get(path, params)
+        self.calls.append(path)
+        return EVENTS if path == 'calendar/event/student/' else LIBRARY
+
+
+class JsonAndNewScreenTests(unittest.TestCase):
+    def run_udea(self, *argv):
+        import udea
+        out, api = [], DataApi()
+        with patch.object(udea.udea_api, 'client', return_value=api), \
+             patch.object(udea.udea_api, 'term_params', return_value={}):
+            code = udea.main(list(argv), out=out.append)
+        return code, '\n'.join(out), api
+
+    def test_json_envelope_and_only_needed_request(self):
+        code, text, api = self.run_udea('attendance', '--json')
+        self.assertEqual(code, 0)
+        reply = json.loads(text)
+        self.assertEqual(set(reply), {'fetched_at', 'source', 'term', 'data', 'warnings'})
+        self.assertEqual(reply['data'], [{'module': 'Programming', 'absent_hours': 2}])
+        self.assertEqual(api.calls, ['dashboard/v2/student'], 'attendance must fetch nothing else')
+        reply = json.loads(self.run_udea('grades', '--json')[1])
+        self.assertEqual(reply['data'][0]['assessments'][0]['mark'], 72)
+        week = json.loads(self.run_udea('week', '--json')[1])['data']
+        self.assertEqual(week['classes'][0]['room'], 'R204')
+        self.assertTrue(week['week_start'].startswith('2025-12-29'))
+
+    def test_json_errors_are_json(self):
+        import udea
+        out = []
+        with patch.object(udea.udea_api, 'client', side_effect=udea_api.NotSignedIn('Not signed in.')):
+            self.assertEqual(udea.main(['today', '--json'], out=out.append), 1)
+        self.assertEqual(json.loads(out[0]), {'error': 'Not signed in.', 'data': None})
+
+    def test_results_weighted_average(self):
+        code, text, _ = self.run_udea('results')
+        self.assertIn('Credits: 20 in total, 20 with a published mark', text)
+        self.assertIn('68.0%', text)
+        import udea_data
+        self.assertEqual(udea_data.number('68%'), 68.0)
+        self.assertIsNone(udea_data.number('TBA'))
+        self.assertIsNone(udea_data.results({'modules': [{'credit': 10, 'overall_mark': 'TBA'}]})['weighted_average'])
+
+    def test_calendar_month_grid_and_events(self):
+        code, text, api = self.run_udea('calendar', '--month', '2025-11')
+        self.assertEqual(code, 0, text)
+        self.assertIn('November 2025', text)
+        self.assertIn(' 3*', text)
+        self.assertIn('Teaching week 8', text)
+        self.assertIn('Exam (Programming)', text)
+        self.assertNotIn('Bad', text)
+        self.assertEqual(api.calls, ['calendar/event/student/'])
+        reply = json.loads(self.run_udea('calendar', '--all', '--json')[1])
+        self.assertEqual([e['title'] for e in reply['data']], ['Exam (Programming)', 'Teaching week 8'])
+        self.assertEqual(self.run_udea('calendar', '--month', '2025-13')[0], 1)
+
+    def test_library_search_categories_and_no_tokens(self):
+        text = self.run_udea('library', 'python')[1]
+        self.assertIn('Python for Data Analysis', text)
+        self.assertNotIn('War and Peace', text)
+        self.assertIn('Belles lettres', self.run_udea('library')[1])
+        reply = json.loads(self.run_udea('library', '--category', 'belles', '--json')[1])
+        self.assertEqual([b['id'] for b in reply['data']['shown']], [2])
+        self.assertNotIn('SECRET-JWT', self.run_udea('library', 'python', '--json')[1])
+        self.assertNotIn('api.edulab.app', self.run_udea('library', 'python', '--json')[1])
+
+    def test_book_download_and_missing_file(self):
+        import udea
+        with tempfile.TemporaryDirectory() as tmp:
+            with patch.object(udea, 'destination', return_value=Path(tmp)), \
+                 patch('refresh_materials.urlopen', return_value=Response(b'pdf')):
+                code, text, _ = self.run_udea('book', '1', '--no-open')
+            self.assertEqual(code, 0, text)
+            self.assertEqual((Path(tmp) / 'Library/Digital technology/py.pdf').read_bytes(), b'pdf')
+        self.assertEqual(self.run_udea('book', '2', '--no-open')[0], 1)
+        self.assertEqual(self.run_udea('book', '99', '--no-open')[0], 1)
+
+
 if __name__ == '__main__':
     unittest.main()

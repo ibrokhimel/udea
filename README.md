@@ -21,18 +21,28 @@ On Windows, `udea.bat` at the repository root runs the same command; add the rep
 udea                    full-screen menu
 udea today | week       timetable
 udea dates              upcoming dates and assessment schedule
+udea calendar           this month's university calendar (`--month 2026-12`, `--all`)
 udea grades             marks per assessment and overall
+udea results            credits, overall marks and credit-weighted average
 udea attendance         absence hours per module
 udea modules            numbered module list
 udea lessons 2          materials of module 2 (or a code, e.g. `udea lessons PRG`)
 udea get 2 5            download material 5 of module 2, then open it (`--no-open` to skip)
 udea assessments 2      numbered assessments of module 2 and whether each has an upload box
 udea submit 2 1 a.pdf   hand in files for assessment 1 of module 2 (shows a summary; type yes)
+udea library python     search the e-library (no words: list categories; `--category`, `--limit`)
+udea book 3756370       download a library book, then open it (`--no-open` to skip)
 udea sync [--check]     bulk material sync with version backups
 udea export             personal AI-context export
 udea term               list terms; `udea term YEAR_ID SEMESTER` to choose, `udea term clear` for current
 udea folder [PATH]      show or choose where downloads go (`--open` opens it in Explorer)
 ```
+
+### With an AI
+
+Every read command takes `--json` and fetches only its own data, live: `udea attendance --json` asks the LMS for attendance and nothing else, and prints `{"fetched_at", "source", "term", "data", "warnings"}`. Errors print `{"error", "data": null}`.
+
+[`AGENTS.md`](AGENTS.md) tells terminal AIs (Codex, Gemini CLI, and Claude Code via [`CLAUDE.md`](CLAUDE.md)) which command answers which question and what they must not do (submit, change terms or ask for your password). Open your AI in this folder and ask normally, e.g. "what's my attendance?".
 
 On Windows, double-click **UDEA Manager.bat**. **Refresh Materials.bat** also opens the manager by default. Arrow keys and Enter navigate; Backspace goes back outside text fields. Nothing opens or downloads automatically on startup.
 
