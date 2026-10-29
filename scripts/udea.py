@@ -1,6 +1,10 @@
 """udea - the UDEA LMS in your console. Run with no command for the full-screen menu.
 
-  udea login | logout | whoami        sign in once; only the session token is saved
+  udea login [ID]                     sign in / add an account; only its session token is saved
+  udea accounts | switch ID           saved accounts | change the active one
+  udea logout [ID] [--all]            sign out of the active (or given, or every) account
+  udea --account ID COMMAND ...       run one command as another saved account
+  udea whoami                         name, student id and group of the active account
   udea today | week                   timetable
   udea dates                          upcoming dates and assessment schedule
   udea calendar [--month YYYY-MM]     month calendar of university events (--all: every event)
@@ -40,8 +44,7 @@ NOT_DEADLINES = 'Dashboard dates are LMS calendar dates; check the assessment br
 
 def destination():
     import udea_manager
-    settings = udea_manager.read_json(udea_manager.default_config(), {})
-    return udea_manager.validate_destination(str(settings.get('destination') or Path.home() / 'Documents/UDEA-LMS-Synced'))
+    return udea_manager.current_destination(udea_manager.default_config())
 
 
 def dashboard(api):
@@ -89,12 +92,45 @@ def download(item, out, no_open):
 def cmd_login(args, api, out):
     username = args.username or input('UDEA login (student ID): ').strip()
     session = udea_api.login(username, getpass.getpass('Password (hidden): '))
-    out('Signed in as ' + session['username'] + '. Only the session token was saved; your password was not.')
+    out('Signed in as ' + session['username'] + ' (now the active account). Only the session token was saved; your password was not.')
+    out('Downloads for this account go to ' + str(destination()))
 
 
 def cmd_logout(args, api, out):
-    udea_api.clear_session()
-    out('Signed out. Saved session token removed.')
+    if args.all:
+        gone = [udea_api.clear_session(account=a) for a in udea_api.saved_accounts()]
+        out('Signed out of %d account(s). Saved session tokens removed.' % len(gone))
+        return
+    account = udea_api.check_account(args.account) if args.account else udea_api.active_account()
+    if not account or account not in udea_api.saved_accounts():
+        raise ValueError('No saved login' + (' for ' + account if account else '') + '; see `udea accounts`.')
+    udea_api.clear_session(account=account)
+    now = udea_api.active_account()
+    out('Signed out of ' + account + '. Its folder and term settings are kept for next time.' +
+        ('\nActive account: ' + now if now else ''))
+
+
+def account_rows(config=None):
+    import udea_manager
+    active = udea_api.active_account(config)
+    return [{'account': a, 'active': a == active,
+             'saved_at': (udea_api.read_session_file(udea_api.account_file(a)) or {}).get('saved_at'),
+             'folder': udea_api.assign_destination(a, config),
+             'term': udea_api.account_settings(a, config).get('term') or 'current'}
+            for a in udea_api.saved_accounts(config)]
+
+
+def cmd_accounts(args, api, out):
+    found = account_rows()
+    emit(args, out, 'local', found, lambda: views.table(['', 'Account', 'Signed in (UTC)', 'Folder'], [
+        ('*' if a['active'] else '', a['account'], (a['saved_at'] or '')[:16].replace('T', ' '), a['folder']) for a in found])
+        + '\n\n* active.  Switch with `udea switch ID`; run one command as another with `udea --account ID ...`.'
+        if found else 'No saved accounts. Add one with `udea login`.')
+
+
+def cmd_switch(args, api, out):
+    account = udea_api.set_active(args.account)
+    out('Active account: ' + account + '. Downloads go to ' + str(destination()))
 
 
 def cmd_whoami(args, api, out):
@@ -225,16 +261,12 @@ def cmd_folder(args, api, out):
 def cmd_term(args, api, out):
     import udea_manager
     config = udea_manager.default_config()
-    settings = udea_manager.read_json(config, {})
     if args.values == ['clear']:
-        settings.pop('term', None)
+        udea_api.update_account_settings({'term': None}, path=config)
     elif len(args.values) == 2 and udea_api.valid_term(*args.values):
-        settings['term'] = {'academic_year_id': args.values[0], 'semester': args.values[1]}
+        udea_api.update_account_settings({'term': {'academic_year_id': args.values[0], 'semester': args.values[1]}}, path=config)
     elif args.values:
         raise ValueError('Use: udea term YEAR_ID SEMESTER   or   udea term clear')
-    if args.values:
-        import refresh_materials as refresh
-        refresh.save_json(config, settings)
     term = udea_api.term_params(config)
     current = 'academic year id ' + term['academic_year_id'] + ', semester ' + term['semester'] if term else 'current (LMS default)'
     if args.values:
@@ -257,7 +289,8 @@ def listing(found):
 
 
 COMMANDS = {
-    'login': cmd_login, 'logout': cmd_logout, 'whoami': cmd_whoami, 'today': cmd_today,
+    'login': cmd_login, 'logout': cmd_logout, 'accounts': cmd_accounts, 'switch': cmd_switch,
+    'whoami': cmd_whoami, 'today': cmd_today,
     'week': dashboard_view(data.week, views.timetable, [WEEK_ONLY]),
     'dates': dashboard_view(data.dates, views.dates, [NOT_DEADLINES]),
     'grades': dashboard_view(data.grades, views.grades),
@@ -268,7 +301,7 @@ COMMANDS = {
     'lessons': cmd_lessons, 'get': cmd_get, 'assessments': cmd_assessments, 'submit': cmd_submit,
     'calendar': cmd_calendar, 'library': cmd_library, 'book': cmd_book, 'term': cmd_term, 'folder': cmd_folder,
 }
-OFFLINE = {'login', 'logout', 'term', 'folder'}
+OFFLINE = {'login', 'logout', 'accounts', 'switch', 'term', 'folder'}
 
 
 def parser():
@@ -278,7 +311,11 @@ def parser():
     as_json.add_argument('--json', action='store_true', help='print a JSON envelope instead of a table')
     read = lambda name: sub.add_parser(name, parents=[as_json])
     sub.add_parser('login').add_argument('username', nargs='?')
-    sub.add_parser('logout')
+    lo = sub.add_parser('logout')
+    lo.add_argument('account', nargs='?', help='account to sign out (default: the active one)')
+    lo.add_argument('--all', action='store_true', help='sign out of every saved account')
+    read('accounts')
+    sub.add_parser('switch').add_argument('account')
     for name in ('whoami', 'today', 'week', 'dates', 'grades', 'results', 'attendance', 'modules'):
         read(name)
     read('lessons').add_argument('module')
@@ -310,8 +347,39 @@ def parser():
     return p
 
 
+def split_account(argv):
+    """Pull `--account ID` / `--account=ID` / `-a ID` out of argv, wherever it appears."""
+    rest, account, i = [], None, 0
+    while i < len(argv):
+        arg = argv[i]
+        if arg in ('--account', '-a'):
+            if i + 1 >= len(argv):
+                raise ValueError('--account needs an account id; see `udea accounts`.')
+            account, i = argv[i + 1], i + 2
+            continue
+        if arg.startswith('--account='):
+            account = arg.split('=', 1)[1]
+        else:
+            rest.append(arg)
+        i += 1
+    return rest, account
+
+
 def main(argv=None, out=print):
     argv = sys.argv[1:] if argv is None else argv
+    try:
+        argv, account = split_account(argv)
+        udea_api.use_account(account)
+    except ValueError as e:
+        print(str(e), file=sys.stderr)
+        return 1
+    try:
+        return run_command(argv, out)
+    finally:
+        udea_api.use_account(None)
+
+
+def run_command(argv, out):
     if not argv:
         import udea_tui
         return udea_tui.main([])

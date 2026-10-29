@@ -16,8 +16,11 @@ It is on PATH; from this folder `python scripts/udea.py` also works.
 - The timetable covers only `week_start` to `week_end`.
 - If a reply has `"error"` saying I'm not signed in or my session expired,
   tell me to run `udea login`. Never ask for or type my password yourself.
-- Read-only by default. Never run `udea submit`, `udea logout` or
-  `udea term YEAR SEM` unless I explicitly ask for that exact action.
+- Several accounts can be saved (`udea accounts --json`). Commands use the
+  active one; say whose data you answered with. For someone else's saved
+  account add `--account ID` to that one command instead of switching.
+- Read-only by default. Never run `udea submit`, `udea logout`, `udea switch`
+  or `udea term YEAR SEM` unless I explicitly ask for that exact action.
   `udea submit` asks me to type yes; let me answer it myself.
 
 ## Which command
@@ -36,6 +39,7 @@ It is on PATH; from this folder `python scripts/udea.py` also works.
 | Materials of one module | `udea lessons MODULE --json` |
 | Find a library book | `udea library WORDS --json` (no words: categories) |
 | Who am I / my group | `udea whoami --json` |
+| Which accounts are saved, which is active | `udea accounts --json` |
 | Which term is selected, term list | `udea term --json` |
 
 `MODULE` is the number from `udea modules` or part of a module code or title

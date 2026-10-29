@@ -10,6 +10,7 @@ from unittest.mock import patch
 from urllib.error import HTTPError
 
 sys.path.insert(0, str(Path(__file__).parents[1] / 'scripts'))
+import os as _os, tempfile as _tempfile; _os.environ['LOCALAPPDATA'] = _tempfile.mkdtemp(prefix='udea-test-')  # never touch real sessions
 import udea_api
 import udea_views as views
 
@@ -430,6 +431,109 @@ class JsonAndNewScreenTests(unittest.TestCase):
             self.assertEqual((Path(tmp) / 'Library/Digital technology/py.pdf').read_bytes(), b'pdf')
         self.assertEqual(self.run_udea('book', '2', '--no-open')[0], 1)
         self.assertEqual(self.run_udea('book', '99', '--no-open')[0], 1)
+
+
+class AccountTests(unittest.TestCase):
+    def setUp(self):
+        import os
+        self.tmp = tempfile.TemporaryDirectory()
+        home = Path(self.tmp.name) / 'home'
+        self.env = patch.dict(os.environ, {'LOCALAPPDATA': self.tmp.name, 'USERPROFILE': str(home), 'HOME': str(home)})
+        self.env.start()
+
+    def tearDown(self):
+        udea_api.use_account(None)
+        self.env.stop()
+        self.tmp.cleanup()
+
+    def sign_in(self, username, lms_username=None):
+        reply = {'token': 'tok-' + username, 'user_info': {'username': lms_username} if lms_username else {}}
+        return udea_api.login(username, 'secret-pass', opener=lambda request, timeout: Response(json.dumps(reply).encode()))
+
+    def test_two_accounts_get_own_sessions_folders_and_terms(self):
+        self.sign_in('SYN-1')
+        self.sign_in('SYN-2')
+        self.assertEqual(udea_api.saved_accounts(), ['SYN-1', 'SYN-2'])
+        self.assertEqual(udea_api.active_account(), 'SYN-2', 'latest login becomes active')
+        first, second = (udea_api.account_settings(a)['destination'] for a in ('SYN-1', 'SYN-2'))
+        self.assertEqual(first, str(udea_api.default_destination()))
+        self.assertEqual(second, str(udea_api.default_destination('SYN-2')))
+        udea_api.update_account_settings({'term': {'academic_year_id': '7', 'semester': '2'}})
+        self.assertEqual(udea_api.term_params(), {'academic_year_id': '7', 'semester': '2'})
+        udea_api.set_active('SYN-1')
+        self.assertEqual(udea_api.term_params(), {}, 'terms are per account')
+        self.assertEqual(udea_api.client().session['token'], 'tok-SYN-1')
+        stored = ''.join(p.read_text(encoding='utf-8') for p in Path(self.tmp.name).rglob('*.json'))
+        self.assertNotIn('secret-pass', stored)
+
+    def test_relogin_keeps_folder_and_lms_username_is_the_id(self):
+        self.sign_in('syn@example.invalid', lms_username='SYN-9')
+        self.assertEqual(udea_api.saved_accounts(), ['SYN-9'])
+        udea_api.update_account_settings({'destination': 'D:/Chosen'})
+        self.sign_in('SYN-9')
+        self.assertEqual(udea_api.account_settings()['destination'], 'D:/Chosen')
+
+    def test_logout_switch_and_override(self):
+        import udea
+        self.sign_in('SYN-1')
+        self.sign_in('SYN-2')
+        out = []
+        self.assertEqual(udea.main(['--account', 'SYN-1', 'accounts', '--json'], out=out.append), 0)
+        rows = json.loads(out[-1])['data']
+        self.assertEqual([r['account'] for r in rows if r['active']], ['SYN-1'])
+        self.assertIsNone(udea_api.ACCOUNT, 'override lasts one command only')
+        self.assertEqual(udea_api.active_account(), 'SYN-2')
+        self.assertEqual(udea.main(['--account=NOPE', 'today'], out=out.append), 1)
+        self.assertEqual(udea.main(['switch', 'NOPE'], out=out.append), 1)
+        self.assertEqual(udea.main(['switch', 'SYN-1'], out=out.append), 0)
+        self.assertEqual(udea_api.active_account(), 'SYN-1')
+        self.assertEqual(udea.main(['logout'], out=out.append), 0)
+        self.assertEqual(udea_api.saved_accounts(), ['SYN-2'])
+        self.assertEqual(udea_api.active_account(), 'SYN-2', 'another saved account takes over')
+        self.assertIn('SYN-1', udea_api.read_config()['accounts'], 'settings kept for next login')
+        self.assertEqual(udea.main(['logout', '--all'], out=out.append), 0)
+        self.assertEqual(udea_api.saved_accounts(), [])
+        with self.assertRaises(udea_api.NotSignedIn):
+            udea_api.client()
+
+    def test_several_accounts_without_active_ask_to_choose(self):
+        self.sign_in('SYN-1')
+        self.sign_in('SYN-2')
+        config = udea_api.read_config()
+        config['active'] = None
+        udea_api.write_config(config)
+        with self.assertRaisesRegex(udea_api.NotSignedIn, 'udea switch'):
+            udea_api.client()
+
+    def test_legacy_single_session_is_migrated_with_its_settings(self):
+        udea_api.write_private(udea_api.session_path(), {'token': 'old', 'username': 'SYN-OLD', 'institution': '2'})
+        udea_api.write_config({'destination': 'D:/Old', 'term': {'academic_year_id': '7', 'semester': '1'}})
+        self.assertEqual(udea_api.saved_accounts(), ['SYN-OLD'])
+        self.assertFalse(udea_api.session_path().exists())
+        self.assertEqual(udea_api.active_account(), 'SYN-OLD')
+        self.assertEqual(Path(udea_api.account_settings()['destination']), Path('D:/Old'))
+        self.assertEqual(udea_api.term_params(), {'academic_year_id': '7', 'semester': '1'})
+        self.sign_in('SYN-NEW')
+        self.assertEqual(udea_api.account_settings('SYN-NEW')['destination'], str(udea_api.default_destination('SYN-NEW')))
+
+    def test_folder_holding_another_students_export_is_not_reused(self):
+        base = udea_api.default_destination()
+        snapshot = base / '_personal/snapshots/abc'
+        snapshot.mkdir(parents=True)
+        (snapshot / 'university.json').write_text(json.dumps({'profile': {'username': 4242}}), encoding='utf-8')
+        (base / '_personal/latest.json').write_text(json.dumps({'snapshot': 'abc'}), encoding='utf-8')
+        self.assertEqual(udea_api.folder_owner(base), '4242', 'numeric LMS ids count too')
+        self.sign_in('SYN-OTHER')
+        self.assertEqual(udea_api.account_settings()['destination'], str(udea_api.default_destination('SYN-OTHER')))
+        self.sign_in('4242')
+        self.assertEqual(udea_api.account_settings()['destination'], str(base), 'the owner gets their folder back')
+        import udea_manager
+        self.assertEqual(udea_manager.current_destination(), base.resolve())
+
+    def test_bad_account_ids(self):
+        for bad in ('', '../x', 'a/b', 'a b', '..', 'x' * 101):
+            with self.assertRaises(ValueError):
+                udea_api.check_account(bad)
 
 
 if __name__ == '__main__':

@@ -290,13 +290,12 @@ def sync(root):
 def main(argv=None):
     import argparse
     import sys
-    from udea_manager import default_config, read_json
+    from udea_manager import current_destination
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--output', type=Path, help='materials root outside Git (exports to _personal)')
     args = parser.parse_args(argv)
     try:
-        settings = read_json(default_config(), {}) if args.output is None else {}
-        root = args.output or settings.get('destination') or Path.home() / 'Documents/UDEA-LMS-Synced'
+        root = args.output or current_destination()  # the active account's own folder
         bundle = sync(root)
         data = json.loads((bundle / 'university.json').read_text(encoding='utf-8'))
         print(str(bundle))

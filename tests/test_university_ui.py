@@ -3,6 +3,7 @@ import sys,types,tempfile,unittest
 from pathlib import Path
 from unittest.mock import patch,Mock
 sys.path.insert(0,str(Path(__file__).parents[1]/'scripts'))
+import os as _os, tempfile as _tempfile; _os.environ['LOCALAPPDATA'] = _tempfile.mkdtemp(prefix='udea-test-')  # never touch real sessions
 
 class UniversityUITests(unittest.TestCase):
  def test_university_actions_are_available(self):

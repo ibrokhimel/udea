@@ -8,7 +8,7 @@ from prompt_toolkit.layout import Layout, HSplit, VSplit, Window
 from prompt_toolkit.layout.controls import FormattedTextControl
 from prompt_toolkit.styles import Style
 from prompt_toolkit.widgets import Frame, TextArea
-from prompt_toolkit.shortcuts import message_dialog, yes_no_dialog, input_dialog
+from prompt_toolkit.shortcuts import message_dialog, yes_no_dialog, input_dialog, radiolist_dialog
 from rich.console import Console
 import udea_manager as manager
 import refresh_materials as refresh
@@ -46,7 +46,8 @@ STYLE=Style.from_dict({
  'dialog frame.label':'bold','button.focused':'bg:#ffffff #000000 bold',
  'text-area':'bg:#000000 #ffffff','scrollbar.background':'bg:#000000',
  'scrollbar.button':'bg:#ffffff'})
-ACTIONS=[('login','Sign in','Sign in with your UDEA login. Only the session token is saved, never the password.'),
+ACTIONS=[('login','Sign in / add account','Sign in with a UDEA login. Each account keeps its own session token (never the password), folder and term.'),
+ ('accounts','Switch account','Choose which saved account the manager uses.'),
  ('check','Check for changes','Metadata scan only. No material files are downloaded.'),
  ('stats','Materials dashboard','Per-module counts, file types, disk usage and unique content.'),
  ('download','Download / refresh','Select modules with Space, review options, then confirm.'),
@@ -83,6 +84,7 @@ def menu_app(root,input=None,output=None,last='Ready. Choose an action; nothing 
  def detail():
   return [('class:accent','\n  '+ACTIONS[index[0]][1]+'\n\n'),
           ('','  '+ACTIONS[index[0]][2]+'\n\n'),
+          ('class:subtitle','  '+manager.session_label()+'\n\n'),
           ('class:subtitle','  '+summary+'\n\n  '+manager.cache_label(root)+'\n\n  Destination\n  '+str(root)+'\n\n'),
           ('class:warning','  '+last)]
  keys=KeyBindings()
@@ -199,7 +201,19 @@ def run(root):
     if not password:last='Sign-in cancelled.';continue
     with console.status('[white]Signing in...'):
      session=udea_api.login(user.strip(),password)
-    last='Signed in as '+session['username']+'. Only the session token was saved.'
+    root=manager.current_destination()
+    last='Signed in as '+session['username']+'. Only the session token was saved. Folder: '+str(root)
+   elif action=='accounts':
+    import udea_api
+    saved=udea_api.saved_accounts()
+    if not saved:last='No saved accounts. Choose Sign in / add account first.';continue
+    current=udea_api.active_account()
+    chosen=run_dialog(radiolist_dialog(title='Switch account',text='Each account has its own folder and term.',
+     values=[(a,a+('  (active)' if a==current else '')) for a in saved],default=current,style=STYLE))
+    if chosen:
+     udea_api.set_active(chosen);root=manager.current_destination()
+     last='Now using '+chosen+'. Folder: '+str(root)
+    else:last='Account unchanged.'
    elif action=='check':
     previous,_=manager.cached_items(root)
     with console.status('[white]Checking for new LMS materials (metadata only)...'):
@@ -251,8 +265,7 @@ def run(root):
 def main(argv=None):
  parser=argparse.ArgumentParser(description=__doc__);parser.add_argument('--output',type=Path)
  args=parser.parse_args(argv)
- settings=manager.read_json(manager.default_config(),{})
- root=manager.validate_destination(str(args.output or settings.get('destination') or Path.home()/'Documents/UDEA-LMS-Synced'))
+ root=manager.validate_destination(str(args.output)) if args.output else manager.current_destination()
  return run(root)
 
 if __name__=='__main__':raise SystemExit(main())

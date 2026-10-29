@@ -65,9 +65,10 @@ def sign_in(input_fn, output, password_fn=None):
 
 def session_label():
     import udea_api
-    session = udea_api.load_session()
-    return ('Login: session saved for ' + str(session.get('username')) + ' (checked on next request)'
-            if session else 'Login: not signed in')
+    account, saved = udea_api.active_account(), udea_api.saved_accounts()
+    others = ' (+%d other saved account%s)' % (len(saved) - 1, 's' if len(saved) > 2 else '') if account and len(saved) > 1 else ''
+    return ('Login: ' + account + others + ' (checked on next request)' if account else
+            'Login: %d accounts saved, none active' % len(saved) if saved else 'Login: not signed in')
 
 
 def cached_items(root):
@@ -111,14 +112,22 @@ def download_flow(root, input_fn, output):
 
 
 def default_config():
-    return Path(os.environ.get('LOCALAPPDATA', Path.home() / '.config')) / 'UDEA-Manager/config.json'
+    return refresh.udea_api.config_path()
 
 
 def save_destination(destination, config_path=None):
-    """Remember the download folder, keeping other saved settings such as the term."""
-    config = config_path or default_config()
-    settings = read_json(config, {})
-    refresh.save_json(config, dict(settings if isinstance(settings, dict) else {}, destination=str(destination)))
+    """Remember the active account's download folder, keeping its other settings such as the term."""
+    refresh.udea_api.update_account_settings({'destination': str(destination)}, path=config_path or default_config())
+
+
+def current_destination(config_path=None):
+    """The active account's download folder (Documents/UDEA-LMS-Synced unless chosen otherwise)."""
+    api, config = refresh.udea_api, config_path or default_config()
+    account = api.active_account(config)
+    if account and 'destination' not in api.read_config(config).get('accounts', {}).get(account, {}):
+        api.assign_destination(account, config)  # first use of an account: pick and remember its folder
+    settings = api.account_settings(path=config)
+    return validate_destination(str(settings.get('destination') or api.default_destination()))
 
 
 def validate_destination(value):
@@ -163,7 +172,11 @@ def run(root, input_fn=input, output=print, config_path=None):
             if choice == '0':
                 return 0
             if choice == '1':
+                before = refresh.udea_api.active_account()
                 sign_in(input_fn, output)
+                if refresh.udea_api.active_account() != before:
+                    root = current_destination(config_path)
+                    output('Now using ' + str(root) + ' for this account.')
             elif choice == '2':
                 previous, _ = cached_items(root)
                 items, links = refresh.collect_inventory(root)
@@ -220,9 +233,7 @@ def main(argv=None):
     args = parser.parse_args(argv)
     config = default_config()
     try:
-        settings = read_json(config, {})
-        root = validate_destination(str(args.output or settings.get('destination') or
-                                        Path.home() / 'Documents/UDEA-LMS-Synced'))
+        root = validate_destination(str(args.output)) if args.output else current_destination(config)
     except (OSError, ValueError, TypeError) as e:
         parser.error(f'Invalid destination/config: {e}. Use --output with an absolute folder.')
     return run(root, config_path=config)
