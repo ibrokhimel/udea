@@ -21,8 +21,8 @@ Run `udea login` once per student. The latest login becomes the active account, 
 
 ```text
 udea accounts                  saved accounts; * marks the active one
-udea switch 50000375           make another saved account active
-udea --account 50000375 today  run one command as another account, without switching
+udea switch 12345678           make another saved account active
+udea --account 12345678 today  run one command as another account, without switching
 udea logout [ID] [--all]       sign out of the active (or given, or every) account
 ```
 
