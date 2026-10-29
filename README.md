@@ -13,7 +13,20 @@ python -m pip install -r scripts/requirements-tui.txt
 python scripts/udea.py login
 ```
 
-Your password is sent only to the LMS sign-in request and is never saved. Only the returned session token is kept, in `%LOCALAPPDATA%/UDEA-Manager/session.json`; when it expires the app asks you to log in again. `udea logout` deletes it.
+Your password is sent only to the LMS sign-in request and is never saved. Only the returned session token is kept, in `%LOCALAPPDATA%/UDEA-Manager/accounts/<ID>.json`; when it expires the app asks you to log in again. `udea logout` deletes it.
+
+### Several accounts
+
+Run `udea login` once per student. The latest login becomes the active account, and every command uses it.
+
+```text
+udea accounts                  saved accounts; * marks the active one
+udea switch 12345678           make another saved account active
+udea --account 12345678 today  run one command as another account, without switching
+udea logout [ID] [--all]       sign out of the active (or given, or every) account
+```
+
+Each account keeps its own download folder and term, so two students' materials and AI exports never mix. The first account uses `Documents/UDEA-LMS-Synced`; others get `Documents/UDEA-LMS-Synced-<ID>`. A folder that already holds another student's AI export is never given to a different account. `udea folder PATH` and `udea term` change only the active account. A login saved by an older version is moved into `accounts/` automatically.
 
 On Windows, `udea.bat` at the repository root runs the same command; add the repository folder to `PATH` to type `udea` anywhere.
 

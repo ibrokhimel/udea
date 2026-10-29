@@ -3,6 +3,7 @@ from pathlib import Path
 from prompt_toolkit.input import create_pipe_input
 from prompt_toolkit.output import DummyOutput
 sys.path.insert(0,str(Path(__file__).parents[1]/'scripts'))
+import os as _os, tempfile as _tempfile; _os.environ['LOCALAPPDATA'] = _tempfile.mkdtemp(prefix='udea-test-')  # never touch real sessions
 
 class TUITests(unittest.TestCase):
  def test_no_grey_or_blue_backgrounds_from_defaults(self):
@@ -17,7 +18,7 @@ class TUITests(unittest.TestCase):
   with tempfile.TemporaryDirectory() as tmp,create_pipe_input() as pipe:
    app=t.menu_app(Path(tmp),input=pipe,output=DummyOutput())
    pipe.send_text('\x1b[B\r')
-   self.assertEqual(app.run(),'check')
+   self.assertEqual(app.run(),'accounts')
  def test_escape_exits_without_work(self):
   import udea_tui as t
   with tempfile.TemporaryDirectory() as tmp,create_pipe_input() as pipe:
@@ -66,7 +67,7 @@ class TUITests(unittest.TestCase):
   with tempfile.TemporaryDirectory() as tmp,create_pipe_input() as pipe:
    app=t.menu_app(Path(tmp),input=pipe,output=DummyOutput())
    pipe.send_text('\x7f\x1b[B\r')
-   self.assertEqual(app.run(),'check')
+   self.assertEqual(app.run(),'accounts')
  def test_backspace_edits_input_but_exits_readonly_screen(self):
   import udea_tui as t
   from prompt_toolkit import Application

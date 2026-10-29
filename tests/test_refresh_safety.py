@@ -7,6 +7,7 @@ from unittest.mock import patch
 import sys
 
 sys.path.insert(0, str(Path(__file__).parents[1] / 'scripts'))
+import os as _os, tempfile as _tempfile; _os.environ['LOCALAPPDATA'] = _tempfile.mkdtemp(prefix='udea-test-')  # never touch real sessions
 spec = importlib.util.spec_from_file_location('refresh_safety', Path(__file__).parents[1] / 'scripts/refresh_materials.py')
 refresh = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(refresh)
