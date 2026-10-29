@@ -52,60 +52,22 @@ def filter_items(items, modules, exclude_videos=False):
             (exclude_videos and Path(x['name']).suffix.lower() in VIDEO_TYPES)]
 
 
-def chrome_executable():
-    candidates = [Path(os.environ.get(base, '')) / 'Google/Chrome/Application/chrome.exe'
-                  for base in ('PROGRAMFILES', 'PROGRAMFILES(X86)', 'LOCALAPPDATA') if os.environ.get(base)]
-    for candidate in candidates:
-        if candidate.is_file():
-            return str(candidate)
-    detected = refresh.shutil.which('chrome')
-    if detected:
-        return detected
-    raise RuntimeError('Google Chrome was not found. Install Chrome or add it to PATH.')
+def sign_in(input_fn, output, password_fn=None):
+    """Console login: the password goes only to the LMS sign-in request and is never saved."""
+    import getpass
+    import udea_api
+    username = input_fn('UDEA login (student ID): ').strip()
+    password = (password_fn or getpass.getpass)('Password (hidden): ')
+    session = udea_api.login(username, password)
+    output('Signed in as ' + session['username'] + '. Only the session token was saved.')
+    return True
 
 
-def open_user_chrome():
-    """Use Chrome's normal launcher and existing profile, never an automation profile."""
-    return refresh.subprocess.Popen([chrome_executable(), '--new-tab', 'https://lms.udea.uz/dashboard'])
-
-
-LOGIN_OPEN = """# Legacy browser snippet; normal sign-in uses open_user_chrome instead
-new_tab('https://lms.udea.uz/dashboard')
-wait_for_load()
-"""
-LOGIN_CHECK = r'''# Check authorization without returning a token or personal data
-import time
-pages=[t for t in cdp('Target.getTargets')['targetInfos'] if t.get('type')=='page' and t.get('url','').startswith('https://lms.udea.uz/')]
-if pages:switch_tab(pages[-1]['targetId'])
-if pages and js("location.hostname==='lms.udea.uz' && !location.pathname.includes('/login') && Boolean(localStorage.token)"):
-    js("(()=>{window.udeaAuth=null;let x=new XMLHttpRequest();x.open('GET','https://api.edulab.app/edulab_udea/api/v1/dashboard/v2/student'+location.search);x.setRequestHeader('Authorization','Bearer '+localStorage.token);x.setRequestHeader('institution',localStorage.institution||'2');x.setRequestHeader('Accept-Language','en');x.setRequestHeader('Accept','application/json, text/plain, */*');x.onload=()=>window.udeaAuth=(x.status===200);x.onerror=()=>window.udeaAuth=false;x.send();})();void 0;")
-    for _ in range(30):
-        if js('window.udeaAuth!==null'):break
-        time.sleep(1)
-    signed=js('window.udeaAuth===true')
-    js('delete window.udeaAuth;void 0;')
-else:signed=False
-print('UDEA_SIGNED_IN='+str(signed))
-'''
-
-
-def browser_command(code):
-    cli = refresh.shutil.which('browser-use')
-    if not cli:
-        raise RuntimeError('browser-use CLI is required on this machine')
-    result = refresh.subprocess.run([cli], input=code, encoding='utf-8', capture_output=True)
-    if result.returncode:
-        raise RuntimeError('Browser operation failed. Check Chrome connection and retry.')
-    return result.stdout
-
-
-def sign_in(input_fn, output):
-    open_user_chrome()
-    output('Enter credentials ONLY in the LMS Chrome page, never in this terminal.')
-    input_fn('After manually signing in (and approving any connection prompt yourself), press Enter: ')
-    signed = 'UDEA_SIGNED_IN=True' in browser_command(LOGIN_CHECK).splitlines()
-    output('Signed in (checked now).' if signed else 'Not signed in, or session check failed. Try again.')
-    return signed
+def session_label():
+    import udea_api
+    session = udea_api.load_session()
+    return ('Login: session saved for ' + str(session.get('username')) + ' (checked on next request)'
+            if session else 'Login: not signed in')
 
 
 def cached_items(root):
@@ -114,7 +76,7 @@ def cached_items(root):
 
 
 def download_flow(root, input_fn, output):
-    if input_fn('Refresh inventory from signed-in Chrome first? [y/N]: ').strip().lower() == 'y':
+    if input_fn('Refresh inventory from the LMS first? [y/N]: ').strip().lower() == 'y':
         items, links = refresh.collect_inventory(root)
     else:
         items, links = cached_items(root)
@@ -152,6 +114,13 @@ def default_config():
     return Path(os.environ.get('LOCALAPPDATA', Path.home() / '.config')) / 'UDEA-Manager/config.json'
 
 
+def save_destination(destination, config_path=None):
+    """Remember the download folder, keeping other saved settings such as the term."""
+    config = config_path or default_config()
+    settings = read_json(config, {})
+    refresh.save_json(config, dict(settings if isinstance(settings, dict) else {}, destination=str(destination)))
+
+
 def validate_destination(value):
     path = Path(value).expanduser()
     if not path.is_absolute():
@@ -181,9 +150,9 @@ def run(root, input_fn=input, output=print, config_path=None):
     while True:
         output('\nUDEA Materials Manager')
         output(f'Destination: {root}')
-        output('Login: not checked automatically; choose Sign in for a live status check.')
+        output(session_label())
         output(cache_label(root))
-        output('1 Sign in / check session\n2 Check updates (metadata only)\n3 Local statistics\n'
+        output('1 Sign in\n2 Check updates (metadata only)\n3 Local statistics\n'
                '4 Download selected modules or all\n5 Open local folder\n6 Reports and version backups\n'
                '7 Change destination\n8 Sync my university context (local only)\n9 Read my AI context\n0 Exit')
         try:
@@ -223,7 +192,7 @@ def run(root, input_fn=input, output=print, config_path=None):
                 destination = validate_destination(input_fn('New absolute destination: ').strip())
                 output('Existing folders stay untouched; no files will be moved or copied.')
                 if input_fn(f'Use {destination}? Type yes: ').strip().lower() == 'yes':
-                    refresh.save_json(config_path or default_config(), {'destination': str(destination)})
+                    save_destination(destination, config_path)
                     root = destination
             elif choice == '8':
                 if input_fn('Export personal academic context locally (not to GitHub)? Type yes: ').strip().lower() == 'yes':

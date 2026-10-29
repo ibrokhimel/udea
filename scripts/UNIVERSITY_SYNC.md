@@ -6,11 +6,10 @@ one authenticated dashboard GET, not an exhaustive institutional database.
 
 ## Run
 
-Sign in manually in your normal Chrome LMS tab. Credentials belong only in Chrome.
-Select the academic year/semester on the dashboard so its URL contains
-`academic_year_id` and `semester`; the exporter derives both from that actual page,
-never from a hardcoded year. Browser-use must already be connected to your Chrome.
-If login/context is unavailable, stop, sign in/select context manually, and retry.
+Sign in once with `udea login`. The exporter uses the term chosen with
+`udea term YEAR_ID SEMESTER` (recorded in the export's source), or the LMS's
+current term when none is chosen, never a hardcoded year. If the session has
+expired, run `udea login` again and retry.
 
 ```bash
 python scripts/university_sync.py
@@ -66,15 +65,14 @@ but is not silently merged or treated as personal institutional evidence.
 
 ## Privacy and publication
 
-Allowlist projection happens **inside Chrome**, before any payload is sent to Python.
+Allowlist projection runs on the API response before any other processing.
 Python independently reconstructs an allowlisted model, rejecting nested objects
 in scalar fields. Student number, names, enrollment/group and academic records are
 intentionally personal and remain sensitive. Staff display names only; no staff
 contact details/internal IDs. No passwords, bearer tokens, cookies, addresses,
 phone/email fields, financial information, material/file JWTs, or full dashboards
-are exported. Material download payloads are not included. Browser credentials
-stay in browser memory; only one bounded `UNIVERSE_EXPORT=` sanitized JSON marker
-is captured in memory. There are no auth/raw-dashboard temporary files.
+are exported. Material download payloads are not included. The raw dashboard is projected
+in memory and never written. There are no auth/raw-dashboard temporary files.
 
 Complete allowlisted bundles are staged in a sibling folder, renamed to immutable
 content-hash snapshots, then published with atomic `latest.json` replacement.
@@ -99,8 +97,6 @@ python -m unittest discover -s tests -p test_university_sync.py -v
 python -m unittest discover -s tests -v
 ```
 
-Tests use synthetic fixtures, temporary directories, mocked browser output, and a
-local Node invocation to exercise the actual JavaScript privacy projection. They
-never start a real browser, access a live account, or make network requests.
-Node is a test-only dependency; production exporter code uses Python stdlib and the
-existing browser-use CLI. Live sync/readback is a separate, explicitly manual check.
+Tests use synthetic fixtures, temporary directories and a fake API client. They
+never access a live account or make network requests. Exporter code uses only the
+Python standard library. Live sync/readback is a separate, explicitly manual check.

@@ -1,9 +1,9 @@
 # Refresh Materials
 
-Double-click **Refresh Materials.bat** or **UDEA Manager.bat** at the repository root to open the [interactive manager](MANAGER.md), with no automatic downloads. The direct `python scripts/refresh_materials.py` CLI described below remains available and intentionally downloads immediately unless `--check` is passed. Requires Python and the `browser-use` CLI (already installed on this PC). Sign in manually to `https://lms.udea.uz` in Chrome first, or use the manager's Sign in action. If Chrome asks for remote-control permission, approve it yourself. No passwords or session tokens are written by this tool.
+Double-click **Refresh Materials.bat** or **UDEA Manager.bat** at the repository root to open the [interactive manager](MANAGER.md), with no automatic downloads. The direct `python scripts/refresh_materials.py` CLI described below remains available and intentionally downloads immediately unless `--check` is passed. Requires Python and a console session: run `udea login` (or the manager's Sign in action) first. No browser is used. The password is never written; only the session token from `udea login` is kept.
 
-- Reads the current modules/lessons from your signed-in browser. Never types login credentials.
-- Transfers material files directly with Python, NOT Chrome's download queue. The horse icon marks the automation-controlled Chrome tab.
+- Reads the current modules/lessons straight from the LMS API with your saved session. The term follows `udea term` (LMS default when unset).
+- Transfers material files directly with Python.
 - Runs once and exits. No scheduler, background watcher, automatic GitHub push, or automatic wiki regeneration is installed.
 - Output defaults to `Documents/UDEA-LMS-Synced`, outside the Git repository. Downloads may contain original embedded teacher API keys; do not commit the sync folder without sanitizing it.
 - Saves module/week structure and a manifest with SHA-256, ETag and Last-Modified.
@@ -28,4 +28,4 @@ python -m unittest discover -s tests -v
 
 `--check` reads inventory only; it does not probe remote content changes. It compares metadata to the last successful snapshot, and failed login/read attempts preserve that cache. `--deep` ignores HTTP validators and checks the full remote file content. LMS-provided sizes are only hints, never assumed to equal actual downloaded size. Repeat `--module` to select multiple exact module names; `--exclude-videos` filters common video extensions; `--limit N` bounds the selected entry count. Ctrl+C during downloads saves completed progress, cleans unique scratch files, records `cancelled: true`, and returns exit code 130 (normal failures return 1). Rerun to resume/revalidate, not byte-range resume. No-longer-listed files are never deleted.
 
-Local `_sync/` files contain material URLs, not passwords. Keep them private. The tool depends on the current Edulab LMS response format and existing browser-use setup.
+Local `_sync/` files contain material URLs, not passwords. Keep them private. The tool depends on the current Edulab LMS response format.

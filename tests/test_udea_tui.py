@@ -5,6 +5,13 @@ from prompt_toolkit.output import DummyOutput
 sys.path.insert(0,str(Path(__file__).parents[1]/'scripts'))
 
 class TUITests(unittest.TestCase):
+ def test_no_grey_or_blue_backgrounds_from_defaults(self):
+  import udea_tui as t
+  from prompt_toolkit.styles import merge_styles,default_ui_style
+  style=merge_styles([default_ui_style(),t.STYLE])
+  for name in ['class:menu','class:subtitle','class:hint','class:dialog.body class:text-area',
+               'class:dialog class:shadow','class:dialog.body class:shadow','class:dialog','class:dialog.body']:
+   self.assertEqual(style.get_attrs_for_style_str(name).bgcolor,'000000',name)
  def test_arrow_enter_selects_without_digits(self):
   import udea_tui as t
   with tempfile.TemporaryDirectory() as tmp,create_pipe_input() as pipe:

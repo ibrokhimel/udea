@@ -1,13 +1,13 @@
-"""Incremental UDEA downloader. No passwords/tokens persisted.
+"""Incremental UDEA downloader. Passwords are never stored.
 Run: python scripts/refresh_materials.py [--check] [--limit N] [--deep]
-Requires browser-use CLI and a manually signed-in Chrome LMS tab.
-Browser reads inventory; Python transfers file bytes (avoids cross-origin browser blocks).
+Requires a console session from `udea login`; no browser is used.
 """
 from pathlib import Path
 from urllib.request import Request, urlopen
 from urllib.parse import urlparse
-import argparse, hashlib, json, os, re, shutil, subprocess, sys, time
+import argparse, hashlib, json, os, re, shutil, sys, time
 from datetime import datetime, timezone
+import udea_api
 
 
 def safe(value):
@@ -102,26 +102,14 @@ def transfer(item, old, root, deep=False):
         if tmp.exists():tmp.unlink()
 
 
-BROWSER_SCRIPT=r'''
-# Read UDEA materials using your existing Chrome login
-import json,time
-from pathlib import Path
-new_tab('https://lms.udea.uz/dashboard')
-wait_for_load()
-time.sleep(3)
-if '/login' in js('location.pathname') or not js("Boolean(localStorage.token)"):
-    raise RuntimeError('Please sign in manually in Chrome, then run Refresh again. No password is stored.')
-js("window.refreshResult=null;window.refreshError=null; (async()=>{let get=p=>new Promise((ok,no)=>{let x=new XMLHttpRequest();x.open('GET','https://api.edulab.app/edulab_udea/api/v1/'+p);x.setRequestHeader('Authorization','Bearer '+localStorage.token);x.setRequestHeader('institution',localStorage.institution||'2');x.setRequestHeader('Accept-Language','en');x.onload=()=>{if(x.status!==200)return no(Error('LMS HTTP '+x.status));try{ok(JSON.parse(x.responseText))}catch(e){no(e)}};x.onerror=()=>no(Error('LMS network failure'));x.send()});let params=new URL(location.href).searchParams;let suffix=params.has('academic_year_id')?'?academic_year_id='+params.get('academic_year_id')+'&semester='+(params.get('semester')||'1'):'';let d=await get('dashboard/v2/student'+suffix);if(!Array.isArray(d.modules)||!d.modules.length)throw Error('No modules returned');let out=[];for(let m of d.modules){out.push({module:m.title,assessment_criteria:m.assessment_criteria,lessons:await get('lesson/all?ccls_module_id='+m.id),info:await get('cclsmodule/'+m.id)})}window.refreshResult=out})().catch(e=>window.refreshError=String(e));void 0;")
-for _ in range(120):
-    error=js('window.refreshError')
-    if error:raise RuntimeError(error)
-    if js('Boolean(window.refreshResult)'):break
-    time.sleep(1)
-else:raise RuntimeError('LMS inventory timed out')
-data=js('window.refreshResult')
-Path(OUTPUT).write_text(json.dumps(data),encoding='utf-8')
-print('Read',len(data),'modules from signed-in Chrome')
-'''
+def read_lms(api):
+    """Modules, lessons and module info for the selected term, straight from the API."""
+    dashboard = api.get('dashboard/v2/student', udea_api.term_params())
+    if not isinstance(dashboard, dict) or not isinstance(dashboard.get('modules'), list) or not dashboard['modules']:
+        raise RuntimeError('No modules returned for this term.')
+    return [{'module': m['title'], 'assessment_criteria': m.get('assessment_criteria'),
+             'lessons': api.get('lesson/all', {'ccls_module_id': m['id']}),
+             'info': api.get('cclsmodule/' + str(m['id']))} for m in dashboard['modules']]
 
 
 def prepare_items(items):
@@ -136,34 +124,20 @@ def prepare_items(items):
     return items
 
 
-def collect_inventory(root):
-    """Read browser metadata, replacing the cache only after validation succeeds."""
+def collect_inventory(root, api=None):
+    """Read LMS metadata, replacing the cache only after validation succeeds."""
     state = root / '_sync'
     state.mkdir(parents=True, exist_ok=True)
-    cli = shutil.which('browser-use')
-    if not cli:
-        raise RuntimeError('browser-use CLI is required on this machine')
-    import tempfile
-    fd, name = tempfile.mkstemp(prefix='inventory-', suffix='.tmp', dir=state)
-    os.close(fd)
-    pending = Path(name)
+    payload = read_lms(api or udea_api.client())
     try:
-        code = 'OUTPUT=' + repr(str(pending)) + '\n' + BROWSER_SCRIPT
-        result = subprocess.run([cli], input=code, encoding='utf-8', capture_output=True)
-        if result.returncode:
-            raise RuntimeError('Browser inventory failed. Sign in manually in Chrome and retry.')
-        try:
-            payload = json.loads(pending.read_text(encoding='utf-8'))
-            items, links = inventory(payload)
-            if not payload:
-                raise ValueError('empty inventory')
-            prepare_items(items)
-        except (ValueError, KeyError, TypeError):
-            raise RuntimeError('Browser did not produce valid inventory; cached inventory preserved.') from None
-        pending.replace(state / 'inventory-latest.json')
-        return items, links
-    finally:
-        pending.unlink(missing_ok=True)
+        items, links = inventory(payload)
+        if not payload:
+            raise ValueError('empty inventory')
+        prepare_items(items)
+    except (ValueError, KeyError, TypeError):
+        raise RuntimeError('LMS returned invalid inventory; cached inventory preserved.') from None
+    save_json(state / 'inventory-latest.json', payload)
+    return items, links
 
 
 def metadata_diff(items, previous):
