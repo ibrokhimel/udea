@@ -1,4 +1,4 @@
-"""Synthetic fixtures only; no browser, network, credentials or real students."""
+"""Synthetic fixtures only; no network, credentials or real students."""
 import copy
 import importlib.util
 import json
@@ -103,35 +103,32 @@ class NormalizationTests(unittest.TestCase):
             self.assertNotIn('raw.json', files)
             self.assertFalse(any(n.startswith('.stage') for n in files))
 
-    def test_browser_collector_sentinel_and_fail_closed(self):
+    def test_api_collector_projects_before_return_and_fails_closed(self):
         from unittest.mock import patch
-        import udea_manager
-        u = exporter()
-        expected = fixture()
-        with patch.object(udea_manager, 'browser_command', return_value='noise\nUNIVERSE_EXPORT=' + json.dumps(expected) + '\n') as run:
-            self.assertEqual(u.collect_dashboard(), expected)
-            self.assertIn('localStorage.token', run.call_args.args[0])
-            self.assertIn('location.search', run.call_args.args[0])
-            self.assertNotIn('1783274', run.call_args.args[0])
-        for invalid in ('', 'UNIVERSE_EXPORT={bad}', 'UNIVERSE_EXPORT=null', 'UNIVERSE_EXPORT=' + 'x' * 1000001):
-            with patch.object(udea_manager, 'browser_command', return_value=invalid):
-                with self.assertRaises(RuntimeError):
-                    u.collect_dashboard()
-
-    def test_browser_projection_allowlist_executes_without_secrets(self):
-        import subprocess
+        import udea_api
         u = exporter()
         raw = fixture()
         raw['modules'][0]['assessment_criteria'] = [{'materials': [{'jwt': 'FORBIDDEN'}],
                                                     'component_type': {'label': 'Exam', 'password': 'FORBIDDEN'}}]
         raw['timetable'] = {'monday': [{'teacher': {'teacherName': 'Synthetic', 'teacherMobile': 'FORBIDDEN'}}]}
-        script = 'const project=' + u.PROJECT_JS + ';console.log(JSON.stringify(project(' + json.dumps(raw) + ',' + json.dumps(u.BROWSER_SCHEMA) + ')));'
-        result = subprocess.run(['node', '-e', script], capture_output=True, text=True, check=True)
-        projected = json.loads(result.stdout)
-        self.assertNotIn('FORBIDDEN', result.stdout)
+        class Api:
+            def __init__(self, data): self.data, self.calls = data, []
+            def get(self, path, params=None):
+                self.calls.append((path, params))
+                return self.data
+        api = Api(raw)
+        with patch.object(udea_api, 'term_params', return_value={'academic_year_id': '7', 'semester': '2'}):
+            projected = u.collect_dashboard(api)
+        self.assertEqual(api.calls, [('dashboard/v2/student', {'academic_year_id': '7', 'semester': '2'})])
+        self.assertNotIn('FORBIDDEN', json.dumps(projected))
         self.assertEqual(projected['account_info']['firstname'], 'Zoë')
         self.assertNotIn('attendance_info', projected, 'missing categories must remain unknown')
         self.assertNotIn('materials', projected['modules'][0]['assessment_criteria'][0])
+        self.assertEqual(projected['_source'], {'academic_year_id': '7', 'semester': '2'})
+        with patch.object(udea_api, 'term_params', return_value={}):
+            for invalid in (None, [], 'text', {'modules': []}, {'account_info': 'x', 'modules': []}):
+                with self.assertRaises(RuntimeError):
+                    u.collect_dashboard(Api(invalid))
 
     def test_stable_entrypoint_and_failed_publish_keep_previous(self):
         from unittest.mock import patch

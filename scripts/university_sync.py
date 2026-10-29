@@ -119,8 +119,8 @@ def normalize(payload, fetched_at=None):
     return data
 
 
-# Declarative raw-field allowlist runs INSIDE Chrome before crossing the process boundary.
-BROWSER_SCHEMA = {
+# Declarative raw-field allowlist applied to the API response before any other processing.
+RAW_SCHEMA = {
     'account_info': {**dict.fromkeys('username firstname lastname midname'.split()),
         'account_type': {'label': None}, 'group': {'title': None},
         'current_enrollment': {'level': None, 'status': None, 'course_campaign': {
@@ -137,82 +137,28 @@ BROWSER_SCHEMA = {
                  'classroom': {'name': None, 'short': None}, 'subject': {'name': None, 'short': None},
                  'teacher': {'teacherName': None}, 'status': {'label': None}, 'timetable_date': None}]
            for day in ('monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday', 'sunday')}}}
-PROJECT_JS = r'''function project(value, schema) {
-  if(schema===null) return ['string','number','boolean'].includes(typeof value)?value:null;
-  if(Array.isArray(schema)) return Array.isArray(value)?value.map(v=>project(v,schema[0])):null;
-  if(!value || typeof value!=='object' || Array.isArray(value)) return null;
-  const out={};
-  for(const key of Object.keys(schema)) if(Object.prototype.hasOwnProperty.call(value,key))
-    out[key]=project(value[key],schema[key]);
-  return out;
-}'''
+def project(value, schema):
+    """Keep only schema keys; scalars only at leaves. Unknown or wrong-typed values become None."""
+    if schema is None:
+        return value if type(value) in (str, int, float, bool) else None
+    if isinstance(schema, list):
+        return [project(v, schema[0]) for v in value] if isinstance(value, list) else None
+    if not isinstance(value, dict):
+        return None
+    return {key: project(value[key], sub) for key, sub in schema.items() if key in value}
 
 
-def collector_script():
-    expression = r'''(()=>{
-      window.universityResult=null;window.universityError=false;
-      const params=new URLSearchParams(location.search);
-      const year=params.get('academic_year_id'),semester=params.get('semester');
-      if(!/^\d+$/.test(year||'') || !/^\d+$/.test(semester||'')) {
-        window.universityError=true;return;
-      }
-      const source='?academic_year_id='+encodeURIComponent(year)+'&semester='+encodeURIComponent(semester);
-      const project=PROJECT;
-      const x=new XMLHttpRequest();
-      x.open('GET','https://api.edulab.app/edulab_udea/api/v1/dashboard/v2/student'+source);
-      x.setRequestHeader('Authorization','Bearer '+localStorage.token);
-      x.setRequestHeader('institution',localStorage.institution||'2');
-      x.setRequestHeader('Accept-Language','en');
-      x.setRequestHeader('Accept','application/json, text/plain, */*');
-      x.timeout=45000;
-      x.onload=()=>{try {
-        if(x.status!==200) throw Error('unavailable');
-        const safe=project(JSON.parse(x.responseText),SCHEMA);
-        if(!safe || !safe.account_info || !Array.isArray(safe.modules)) throw Error('schema');
-        safe._source={academic_year_id:year,semester:semester};
-        window.universityResult=safe;
-      }catch(e){window.universityError=true;}};
-      x.onerror=x.ontimeout=()=>{window.universityError=true;};x.send();
-    })();void 0;'''.replace('PROJECT', PROJECT_JS).replace('SCHEMA', json.dumps(BROWSER_SCHEMA))
-    return '''# Export only allowlisted university data; credentials stay inside Chrome
-import json,time
-new_tab('https://lms.udea.uz/dashboard')
-wait_for_load()
-time.sleep(3)
-if not js("location.hostname==='lms.udea.uz' && !location.pathname.includes('/login') && Boolean(localStorage.token)"):
-    raise RuntimeError('Sign in manually in Chrome; then retry the university export.')
-try:
-    js(EXPRESSION)
-    for _ in range(60):
-        if js('window.universityError===true'):
-            raise RuntimeError('University read failed. Open dashboard with academic year and semester selected; sign in manually and retry.')
-        if js('window.universityResult!==null'):break
-        time.sleep(1)
-    else:raise RuntimeError('University read timed out; previous snapshot preserved.')
-    safe=js('window.universityResult')
-    text=json.dumps(safe,ensure_ascii=False,separators=(',',':'))
-    if len(text)>1000000:raise RuntimeError('University export exceeded safe size limit.')
-    print('UNIVERSE_EXPORT='+text)
-finally:
-    js('delete window.universityResult;delete window.universityError;void 0;')
-'''.replace('js(EXPRESSION)', 'js(' + repr(expression) + ')')
-
-
-def collect_dashboard():
-    from udea_manager import browser_command
-    output = browser_command(collector_script())
-    try:
-        if len(output) > 1100000:
-            raise ValueError('size')
-        lines = [line[len('UNIVERSE_EXPORT='):] for line in output.splitlines() if line.startswith('UNIVERSE_EXPORT=')]
-        if len(lines) != 1 or len(lines[0]) > 1000000:
-            raise ValueError('marker')
-        payload = json.loads(lines[0])
-        if not isinstance(payload, dict):
-            raise ValueError('shape')
-        return payload
-    except (ValueError, TypeError):
-        raise RuntimeError('University browser read invalid; previous snapshot preserved. Sign in manually and retry.') from None
+def collect_dashboard(api=None):
+    """Fetch the student dashboard and keep only allowlisted fields before anything else sees it."""
+    import udea_api
+    params = udea_api.term_params()
+    raw = (api or udea_api.client()).get('dashboard/v2/student', params)
+    safe = project(raw, RAW_SCHEMA)
+    if not safe or not isinstance(safe.get('account_info'), dict) or not isinstance(safe.get('modules'), list):
+        raise RuntimeError('University read invalid; previous snapshot preserved.')
+    if params:
+        safe['_source'] = params
+    return safe
 
 
 def canonical(value):
@@ -220,7 +166,7 @@ def canonical(value):
 
 
 def latest_bundle(root):
-    """Offline lookup; never opens Chrome or refreshes anything."""
+    """Offline lookup; never contacts the LMS or refreshes anything."""
     state = Path(root) / '_personal'
     try:
         name = json.loads((state / 'latest.json').read_text(encoding='utf-8'))['snapshot']
@@ -358,7 +304,7 @@ def main(argv=None):
               ' classes=' + str(len(data['timetable']['classes'])))
         return 0
     except (OSError, RuntimeError, ValueError, TypeError, KeyError):
-        print('University sync failed; prior snapshot preserved. Check destination, manually sign in, and retry.', file=sys.stderr)
+        print('University sync failed; prior snapshot preserved. Check destination, run `udea login`, and retry.', file=sys.stderr)
         return 1
     except KeyboardInterrupt:
         return 130

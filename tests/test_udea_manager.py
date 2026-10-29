@@ -57,7 +57,6 @@ class ManagerTests(unittest.TestCase):
 
     def test_metadata_check_preserves_cache_on_failure_and_never_transfers(self):
         import udea_manager as m
-        import subprocess
         source = [{'module': 'A', 'lessons': [{'name': 'W', 'materials': [
             {'id': 1, 'original_name': 'a.pdf', 'original_url': 'https://api.edulab.app/a'}]}]}]
         with tempfile.TemporaryDirectory() as tmp:
@@ -65,10 +64,17 @@ class ManagerTests(unittest.TestCase):
             cache = root / '_sync/inventory-latest.json'
             m.refresh.save_json(cache, source)
             before = cache.read_bytes()
-            with patch.object(m.refresh.shutil, 'which', return_value='browser-use'), \
-                 patch.object(m.refresh.subprocess, 'run', return_value=subprocess.CompletedProcess([], 1, '', 'private error')):
-                with self.assertRaisesRegex(RuntimeError, 'Browser inventory failed'):
-                    m.refresh.collect_inventory(root)
+            class Failing:
+                def get(self, path, params=None):
+                    raise RuntimeError('LMS request failed: HTTP 500')
+            with self.assertRaisesRegex(RuntimeError, 'HTTP 500'):
+                m.refresh.collect_inventory(root, Failing())
+            class Empty:
+                def get(self, path, params=None):
+                    return {'modules': []}
+            with patch.object(m.refresh.udea_api, 'term_params', return_value={}), \
+                 self.assertRaisesRegex(RuntimeError, 'No modules'):
+                m.refresh.collect_inventory(root, Empty())
             self.assertEqual(cache.read_bytes(), before)
             changed = [{'key': 'a', 'name': 'renamed', 'url': 'u', 'module': 'A', 'folder': 'W'},
                        {'key': 'b', 'name': 'new'}]
@@ -126,33 +132,18 @@ class ManagerTests(unittest.TestCase):
             with self.assertRaises(SystemExit):
                 m.refresh.main(['--output', tmp, '--module', 'Not a module'])
 
-    def test_launch_uses_normal_chrome_without_automation_profile(self):
+    def test_sign_in_uses_hidden_password_prompt_and_saves_no_password(self):
         import udea_manager as m
-        with patch.object(m, 'chrome_executable', return_value='C:/Chrome/chrome.exe'), patch.object(m.refresh.subprocess, 'Popen') as launch:
-            m.open_user_chrome()
-            args = launch.call_args.args[0]
-            self.assertEqual(args, ['C:/Chrome/chrome.exe', '--new-tab', 'https://lms.udea.uz/dashboard'])
-            self.assertFalse(any('user-data-dir' in x or 'debugging' in x or 'incognito' in x for x in args))
-
-    def test_sign_in_opens_only_on_request_then_checks_server_without_secrets(self):
-        import udea_manager as m
-        import subprocess
-        codes = []
-        def browser(args, **kwargs):
-            codes.append(kwargs['input'])
-            return subprocess.CompletedProcess(args, 0, 'UDEA_SIGNED_IN=True\n', '')
-        with tempfile.TemporaryDirectory() as tmp, \
-             patch.object(m, 'open_user_chrome') as opener, \
-             patch.object(m.refresh.shutil, 'which', return_value='browser-use'), \
-             patch.object(m.refresh.subprocess, 'run', side_effect=browser):
-            answers = iter(['1', '', '0'])
+        import udea_api
+        prompts = []
+        with tempfile.TemporaryDirectory() as tmp,              patch.object(udea_api, 'login', return_value={'username': 'SYN-1', 'token': 't'}) as login,              patch('getpass.getpass', side_effect=lambda prompt: prompts.append(prompt) or 'secret-pass'):
+            answers = iter(['1', 'SYN-1', '0'])
             out = []
             m.run(Path(tmp), input_fn=lambda _: next(answers), output=out.append)
-            opener.assert_called_once()
-            self.assertEqual(len(codes), 1)
-            self.assertNotIn('new_tab', codes[0])
-            self.assertIn('x.status===200', codes[0])
-            self.assertTrue(any('Signed in (checked now)' in x for x in out))
+            login.assert_called_once_with('SYN-1', 'secret-pass')
+            self.assertEqual(len(prompts), 1)
+            self.assertTrue(any('Signed in as SYN-1' in x for x in out))
+            self.assertFalse(any('secret-pass' in x for x in out))
             self.assertFalse(list(Path(tmp).rglob('*')))
 
     def test_download_requires_confirmation_filters_and_reports_estimate_caveat(self):

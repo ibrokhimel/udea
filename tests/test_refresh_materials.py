@@ -1,5 +1,6 @@
-import importlib.util,unittest,tempfile,threading
+import importlib.util,unittest,tempfile,threading,sys
 from pathlib import Path
+sys.path.insert(0,str(Path(__file__).parents[1]/'scripts'))
 from http.server import BaseHTTPRequestHandler,HTTPServer
 S=importlib.util.spec_from_file_location('refresh',Path(__file__).parents[1]/'scripts/refresh_materials.py');m=importlib.util.module_from_spec(S);S.loader.exec_module(m)
 

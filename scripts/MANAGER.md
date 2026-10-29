@@ -1,6 +1,6 @@
 # UDEA Materials Manager
 
-Double-click **UDEA Manager.bat** or **Refresh Materials.bat**. Both now open the full-screen **black-and-white keyboard UI**, not the old numbered input menu and not an immediate download. Uses `prompt_toolkit` and `rich` (already installed on this PC), plus the existing Python and `browser-use` setup.
+Double-click **UDEA Manager.bat** or **Refresh Materials.bat**. Both now open the full-screen **black-and-white keyboard UI**, not the old numbered input menu and not an immediate download. Uses `prompt_toolkit` and `rich` (already installed on this PC), and a console session from `udea login` (or the Sign in action).
 
 ## Keyboard controls
 
@@ -11,12 +11,12 @@ Double-click **UDEA Manager.bat** or **Refresh Materials.bat**. Both now open th
 - Results panels support arrow keys, Page Up/Down, mouse scrolling and a scrollbar.
 - The home panel shows saved entries, unique contents, destination, cache age, contextual help and the most recent action status. Download progress uses a monochrome live spinner plus filename/entry progress; Ctrl+C cancellation and all backend safeguards remain unchanged.
 
-Run `python scripts/udea_tui.py` for the styled UI. `python scripts/udea_manager.py` remains the plain numbered fallback for redirected input, screen readers, minimal terminals or automated smoke tests. No browser opens and nothing downloads on startup in either interface.
+Run `python scripts/udea_tui.py` for the styled UI. `python scripts/udea_manager.py` remains the plain numbered fallback for redirected input, screen readers, minimal terminals or automated smoke tests. Nothing connects or downloads on startup in either interface.
 
 ## Menu
 
-- **1 Sign in / check session:** opens the real `https://lms.udea.uz/dashboard` Chrome page. Enter credentials only there, then press Enter in the terminal. The manager checks authorization against the LMS and displays only signed-in/not-signed-in status. Approve any Chrome connection prompt yourself. The tool never asks for, reads, prints, or stores your password. The existing browser session authenticates requests in browser memory; no token is exported to Python or persisted by the tool. Startup does not check login or open a browser.
-- **2 Check updates:** uses your signed-in browser to refresh module/lesson metadata, then reports new, changed (name, URL, size hint, module/folder), and no-longer-listed entries compared with the previous successful snapshot. **No material files are downloaded and unchanged metadata does not prove unchanged contents.** A failed login/read preserves the last successful cache. Metadata reports are `_sync/check.json`.
+- **1 Sign in:** asks for your UDEA login and password in the console (the password is hidden as you type). The password is sent only to the LMS `/signin` request, never printed or saved. Only the returned session token is saved, in `%LOCALAPPDATA%/UDEA-Manager/session.json`; an expired token is deleted and you are asked to sign in again. Startup does not check login.
+- **2 Check updates:** uses your saved session to refresh module/lesson metadata, then reports new, changed (name, URL, size hint, module/folder), and no-longer-listed entries compared with the previous successful snapshot. **No material files are downloaded and unchanged metadata does not prove unchanged contents.** A failed login/read preserves the last successful cache. Metadata reports are `_sync/check.json`.
 - **3 Local statistics:** offline, per module. Shows cached LMS entries, existing manifest-tracked local entries, distinct local paths, actual file bytes, extension counts, and unique SHA-256 content hashes computed locally. Duplicate entries/content are not necessarily duplicate disk paths. Missing cache means LMS counts are unknown (`null`), not zero. Untracked files and `_versions` backups are excluded. Hashing large files can take a moment; it never uses the network.
 - **4 Download selected modules or all:** optionally refresh inventory first, or deliberately use the displayed-age cache. Enter module numbers separated by commas, or `all`. Optionally exclude common video extensions and choose deep checking. Review entry count, destination and LMS size estimate, then type **yes** to start. Size hints are not reliable actual lengths; unknown-size entries are identified. Normal conditional HTTP checks may transfer full files if validators are absent. Deep checking ignores validators and transfers full remote contents for SHA-256 comparison.
 - **5 Open local folder:** opens the current destination in Explorer only when selected.
@@ -28,7 +28,7 @@ The header always shows destination, offline cache age in seconds and the fact t
 
 ## Personal university knowledge base
 
-The styled menu adds **Sync my university** and **Read my AI context**. The former asks permission, then exports allowlisted academic profile, current timetable, module/assessment dates and attendance from your signed-in LMS; the latter reads the latest export offline. The plain fallback uses options **8** and **9**. Both export locally to `<download folder>/_personal/`, never to GitHub. See [UNIVERSITY_SYNC.md](UNIVERSITY_SYNC.md) for using the exported files with any AI. Start from `_personal/index.md`, check fetched timestamps and the timetable week, and do not treat assessment start times as submission deadlines.
+The styled menu adds **Sync my university** and **Read my AI context**. The former asks permission, then exports allowlisted academic profile, current timetable, module/assessment dates and attendance from the LMS using your saved session; the latter reads the latest export offline. The plain fallback uses options **8** and **9**. Both export locally to `<download folder>/_personal/`, never to GitHub. See [UNIVERSITY_SYNC.md](UNIVERSITY_SYNC.md) for using the exported files with any AI. Start from `_personal/index.md`, check fetched timestamps and the timetable week, and do not treat assessment start times as submission deadlines.
 
 ## Downloads and recovery
 

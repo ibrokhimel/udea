@@ -1,18 +1,37 @@
-# UDEA Data Extractor
+# UDEA Console
 
-Tools for collecting course materials and personal academic context from UDEA's LMS into a local, vendor-neutral knowledge base usable by any AI.
+The UDEA LMS in your terminal: timetable, dates, grades, attendance, modules and materials, plus bulk material sync and a local, vendor-neutral knowledge base usable by any AI. No browser needed.
 
 This repository contains **extractor/manager source code, tests and usage documentation only**. Downloaded course files, module handbooks, study notes, coursework projects and personal exports are not tracked.
 
 ## Start
 
-Install Python and the existing `browser-use` CLI, connected to your normal Chrome. Sign in to the LMS manually; never put credentials in this repository.
-
-For the black-and-white keyboard manager:
+Requires Python 3.10+. Install the menu dependencies once, then sign in from the console:
 
 ```bash
 python -m pip install -r scripts/requirements-tui.txt
-python scripts/udea_tui.py
+python scripts/udea.py login
+```
+
+Your password is sent only to the LMS sign-in request and is never saved. Only the returned session token is kept, in `%LOCALAPPDATA%/UDEA-Manager/session.json`; when it expires the app asks you to log in again. `udea logout` deletes it.
+
+On Windows, `udea.bat` at the repository root runs the same command; add the repository folder to `PATH` to type `udea` anywhere.
+
+```text
+udea                    full-screen menu
+udea today | week       timetable
+udea dates              upcoming dates and assessment schedule
+udea grades             marks per assessment and overall
+udea attendance         absence hours per module
+udea modules            numbered module list
+udea lessons 2          materials of module 2 (or a code, e.g. `udea lessons PRG`)
+udea get 2 5            download material 5 of module 2, then open it (`--no-open` to skip)
+udea assessments 2      numbered assessments of module 2 and whether each has an upload box
+udea submit 2 1 a.pdf   hand in files for assessment 1 of module 2 (shows a summary; type yes)
+udea sync [--check]     bulk material sync with version backups
+udea export             personal AI-context export
+udea term               list terms; `udea term YEAR_ID SEMESTER` to choose, `udea term clear` for current
+udea folder [PATH]      show or choose where downloads go (`--open` opens it in Explorer)
 ```
 
 On Windows, double-click **UDEA Manager.bat**. **Refresh Materials.bat** also opens the manager by default. Arrow keys and Enter navigate; Backspace goes back outside text fields. Nothing opens or downloads automatically on startup.
@@ -21,7 +40,8 @@ The plain numbered fallback is `python scripts/udea_manager.py`.
 
 ## What it does
 
-- Open your normal Chrome for manual LMS sign-in and check the session.
+- Console sign-in with a saved session token (never the password).
+- Timetable, dates, grades, attendance and lesson materials as quick commands.
 - Discover course materials, check for changes and download selected modules.
 - Preserve older file versions, validate transfers and resume safely.
 - **Sync my university:** export an allowlisted academic profile, modules/assessments, timetable, calendar dates and attendance to local Markdown and JSON.
@@ -49,7 +69,7 @@ python -m unittest discover -s tests -v
 python -m compileall -q scripts tests
 ```
 
-Node is required only for the test that exercises the JavaScript privacy projection. Personal export code otherwise uses Python's standard library and the existing browser-use CLI.
+Tests use synthetic data only and never contact the LMS. The API client and exporters use Python's standard library; the menu uses `prompt_toolkit` and `rich`.
 
 ## Privacy and existing local content
 

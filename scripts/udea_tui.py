@@ -43,7 +43,7 @@ STYLE=Style.from_dict({
  'dialog frame.label':'bold','button.focused':'bg:#ffffff #000000 bold',
  'text-area':'bg:#000000 #ffffff','scrollbar.background':'bg:#000000',
  'scrollbar.button':'bg:#ffffff'})
-ACTIONS=[('login','Sign in / session','Open Chrome and complete sign-in on the real LMS website.'),
+ACTIONS=[('login','Sign in','Sign in with your UDEA login. Only the session token is saved, never the password.'),
  ('check','Check for changes','Metadata scan only. No material files are downloaded.'),
  ('stats','Materials dashboard','Per-module counts, file types, disk usage and unique content.'),
  ('download','Download / refresh','Select modules with Space, review options, then confirm.'),
@@ -158,7 +158,7 @@ def ask(title,text):
 
 def download(root,console):
  if ask('Inventory','Check the LMS for fresh metadata first? No = use the cached snapshot.'):
-  with console.status('[white]Reading signed-in LMS inventory...'):
+  with console.status('[white]Reading LMS inventory...'):
    items,links=refresh.collect_inventory(root)
  else:items,links=manager.cached_items(root)
  modules=sorted({x['module'] for x in items})
@@ -189,11 +189,14 @@ def run(root):
   if action=='exit':return 0
   try:
    if action=='login':
-    manager.open_user_chrome()
-    run_dialog(message_dialog(title='Sign in in Chrome',text='Enter your login details on the LMS website.\nYour password is never entered or saved in this app.\n\nAfter signing in, choose Continue.',ok_text='Continue',style=STYLE))
-    with console.status('[white]Checking session...'):
-     signed='UDEA_SIGNED_IN=True' in manager.browser_command(manager.LOGIN_CHECK).splitlines()
-    last='Signed in (checked now).' if signed else 'Not signed in. Try again.'
+    import udea_api
+    user=input_dialog(title='Sign in',text='UDEA login (student ID):',style=STYLE).run()
+    if not user:last='Sign-in cancelled.';continue
+    password=input_dialog(title='Sign in',text='Password (sent only to the LMS, never saved):',password=True,style=STYLE).run()
+    if not password:last='Sign-in cancelled.';continue
+    with console.status('[white]Signing in...'):
+     session=udea_api.login(user.strip(),password)
+    last='Signed in as '+session['username']+'. Only the session token was saved.'
    elif action=='check':
     previous,_=manager.cached_items(root)
     with console.status('[white]Checking for new LMS materials (metadata only)...'):
@@ -236,15 +239,15 @@ def run(root):
     if value:
      dest=manager.validate_destination(value)
      if ask('Save destination',f'Use {dest}? Existing folders remain untouched.'):
-      refresh.save_json(manager.default_config(),{'destination':str(dest)});root=dest;last='Destination saved.'
+      manager.save_destination(dest);root=dest;last='Destination saved.'
   except KeyboardInterrupt:last='Cancelled safely. Choose another action when ready.'
   except (OSError,RuntimeError,ValueError,KeyError,TypeError) as exc:
    viewer('Action failed',str(exc));last='Action failed. No automatic retry.'
 
 
-def main():
+def main(argv=None):
  parser=argparse.ArgumentParser(description=__doc__);parser.add_argument('--output',type=Path)
- args=parser.parse_args()
+ args=parser.parse_args(argv)
  settings=manager.read_json(manager.default_config(),{})
  root=manager.validate_destination(str(args.output or settings.get('destination') or Path.home()/'Documents/UDEA-LMS-Synced'))
  return run(root)
